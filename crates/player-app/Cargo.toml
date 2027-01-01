@@ -1,0 +1,51 @@
+[package]
+name = "player-app"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+player-core = { path = "../player-core" }
+player-state = { path = "../player-state" }
+player-cache = { path = "../player-cache" }
+player-jobs = { path = "../player-jobs" }
+player-thumbnails = { path = "../player-thumbnails" }
+serde_json = "=1.0.150"
+player-snap = { path = "../player-snap" }
+player-video = { path = "../player-video" }
+player-engine = { path = "../player-engine" }
+player-subtitles = { path = "../player-subtitles" }
+gstreamer = { version = "=0.25.4", features = ["v1_28"] }
+gstreamer-app = { version = "=0.25.2", features = ["v1_28"] }
+gstreamer-video = { version = "=0.25.4", features = ["v1_28"] }
+# Exactly the version inside Slint: its first drawing is prepared on another thread.
+femtovg = { version = "=0.28.0", default-features = false, features = ["wgpu"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "accessibility", "renderer-software", "renderer-femtovg-wgpu", "unstable-wgpu-30", "unstable-winit-030", "compat-1-2"] }
+# Parts of Slint, only to set it up without its second search for graphics cards.
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+i-slint-core = { version = "=1.19.1", default-features = false }
+# Whether an update is genuine. Small, and it needs nothing else.
+minisign-verify = "=0.3.0"
+sha2 = "=0.10.9"
+# The language of Windows. Slint brings it along anyway.
+sys-locale = "=0.3.2"
+ureq = { version = "=3.6.1", default-features = false, features = ["native-tls-no-default"] }
+
+# Safe calls of the Windows library that the graphics card code already brings along.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", default-features = false, features = ["System_Display"] }
+
+[build-dependencies]
+serde_json = "=1.0.150"
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"

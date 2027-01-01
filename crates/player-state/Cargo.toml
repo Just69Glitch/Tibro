@@ -1,0 +1,19 @@
+[package]
+name = "player-state"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+player-core = { path = "../player-core" }
+serde_json = "=1.0.150"
+sha2 = "=0.10.9"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "=0.1.11"
+
+[lints]
+workspace = true

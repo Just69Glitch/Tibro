@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Tibro, for 24 pixels and less</title>
+  <rect width="256" height="256" rx="56" fill="#181d26"/>
+  <path fill="#e6bd6c" d="M128 60H43A22 22 0 0 0 43 104H128Z"/>
+  <path fill="#8a7340" d="M128 60H213A22 22 0 0 1 213 104H128Z"/>
+  <path fill="#e6bd6c" d="M102 82H154V196A26 26 0 0 1 102 196Z"/>
+  <circle cx="128" cy="82" r="50" fill="#181d26"/>
+  <circle cx="128" cy="82" r="38" fill="#fff0c8"/>
+</svg>

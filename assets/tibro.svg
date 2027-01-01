@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Tibro</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262d39"/><stop offset="1" stop-color="#0c0f14"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity=".04"/></linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="60" x2="0" y2="206"><stop offset="0" stop-color="#f8dc9c"/><stop offset=".45" stop-color="#e2b866"/><stop offset="1" stop-color="#bd8836"/></linearGradient>
+    <linearGradient id="knob" gradientUnits="userSpaceOnUse" x1="0" y1="49" x2="0" y2="115"><stop offset="0" stop-color="#fff6dd"/><stop offset="1" stop-color="#f1cb7e"/></linearGradient>
+    <mask id="gap"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="82" r="42" fill="#000"/></mask>
+  </defs>
+  <rect width="256" height="256" rx="62" fill="url(#tile)"/>
+  <rect x="2" y="2" width="252" height="252" rx="60" fill="none" stroke="url(#edge)" stroke-width="4"/>
+  <!-- The top of the T is the time bar: played, the knob in the middle, and what is still to come. -->
+  <g mask="url(#gap)">
+    <path fill="url(#gold)" d="M128 64H46A18 18 0 0 0 46 100H128Z"/>
+    <path fill="#8a7340" d="M128 64H210A18 18 0 0 1 210 100H128Z"/>
+    <path fill="url(#gold)" d="M108 82H148V190A20 20 0 0 1 108 190Z"/>
+  </g>
+  <circle cx="128" cy="82" r="33" fill="url(#knob)"/>
+</svg>

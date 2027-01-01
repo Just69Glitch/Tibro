@@ -1,0 +1,25 @@
+[package]
+name = "player-thumbnails"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+player-video = { path = "../player-video" }
+player-jobs = { path = "../player-jobs" }
+player-cache = { path = "../player-cache" }
+player-core = { path = "../player-core" }
+player-state = { path = "../player-state" }
+gstreamer = { version = "=0.25.4", features = ["v1_28"] }
+gstreamer-app = { version = "=0.25.2", features = ["v1_28"] }
+gstreamer-video = { version = "=0.25.4", features = ["v1_28"] }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies]
+player-engine = { path = "../player-engine" }
+
+[lints]
+workspace = true

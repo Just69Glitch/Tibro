@@ -1,0 +1,672 @@
+import { ScrollView, Palette, AboutSlint } from "std-widgets.slint";
+import { Look, GlassButton, GlassSwitch, ColorField, Label, Silent, Note, Head, Field, Amount, Measure, Choice, TextField, Group, TopBar, BarButton, Buttons, Card, ResetPage, Tip, ColorArea, ColorNumber, Dialog, MarkSign, MarkColorTiles, MarkShapes, MarkShape, Paint, SettingName, Words } from "glass.slint";
+import { T } from "texts.slint";
+
+// `changed` is set if the user chose the keys.
+export struct ShortcutRow { place: int, name: string, keys: string, changed: bool }
+// What the prepared files of one kind take. `scope` is the number for deleting them.
+export struct StorageRow { scope: int, name: string, size: string, part: float }
+// A film with prepared files.
+export struct StorageFilm { path: string, name: string, folder: string, size: string }
+// All settings, in a window of their own. What it shows and what it changes belongs to the
+// player's window; `settings_window.rs` keeps the values of the same name equal in both.
+export component SettingsWindow inherits Window {
+    icon: Look.logo;
+    in property <[ShortcutRow]> shortcut-rows;
+    in property <[StorageRow]> storage-rows;
+    in property <[StorageFilm]> storage-films;
+    in property <string> storage-total;
+    in property <string> version;
+    in property <bool> update-possible;
+    in property <bool> update-busy;
+    in property <string> update-message;
+    in-out property <bool> look-for-updates: true;
+    callback update-look-requested(bool);
+    in-out property <bool> beta-updates;
+    callback update-beta-chosen();
+    in property <[color]> mark-colors;
+    in property <[MarkShape]> mark-shapes;
+    callback mark-color-choice-requested(string, int, color);
+    callback mark-shape-choice-requested(int);
+    // Colours or shapes, from one place to another.
+    callback mark-order-requested(bool, int, int);
+    property <int> mark-color-at: -1;
+    property <color> mark-paint;
+    // The dialog has a colour of its own: nothing is changed before it is confirmed.
+    property <bool> mark-dialog;
+    property <bool> mark-new;
+    function open-mark-dialog(new: bool) {
+        root.mark-new = new;
+        root.mark-paint = new ? Look.accent : root.mark-colors[root.mark-color-at];
+        root.mark-dialog = true;
+    }
+    function close-mark-dialog() { root.mark-dialog = false; first-key.focus(); }
+    function apply-mark-color() {
+        root.mark-color-choice-requested(root.mark-new ? "add" : "set", root.mark-color-at, root.mark-paint);
+        root.close-mark-dialog();
+    }
+    in property <string> credit;
+    in property <bool> storage-full;
+    in property <[string]> cache-folders;
+    in property <bool> cache-folder-moved;
+    in property <[string]> font-names;
+    in property <[string]> language-codes;
+    in property <[string]> language-names;
+    in property <[string]> picture-names;
+    in property <[string]> sound-outputs;
+    in property <bool> audio-settings-enabled;
+    in property <bool> cache-history-refresh-enabled;
+    in property <bool> cache-history-retry-enabled;
+    in property <bool> cache-migration-cancel-enabled;
+    in property <bool> cache-migration-enabled;
+    in property <bool> cache-migration-retry-enabled;
+    in property <bool> derived-cache-cancel-enabled;
+    in property <bool> derived-cache-controls-enabled;
+    in property <bool> glass;
+    in property <bool> increment-settings-enabled;
+    in property <bool> light;
+    in property <bool> paused;
+    in property <bool> processing-active-enabled;
+    in property <bool> processing-settings-enabled;
+    in property <bool> ready;
+    in property <bool> shared-controls-enabled;
+    in property <bool> shortcut-settings-enabled;
+    in property <bool> subtitle-processing-settings-enabled;
+    in property <bool> subtitle-start-enabled;
+    in property <bool> thumbnail-settings-enabled;
+    in property <bool> transport-enabled;
+    in property <bool> window-settings-enabled;
+    in property <string> audio-settings-status;
+    in property <string> cache-folder;
+    in property <string> cache-history-status;
+    in property <string> cache-migration-context;
+    in property <string> cache-migration-operation;
+    in property <string> cache-migration-retry-destination;
+    in property <string> cache-migration-status;
+    in property <string> cache-size;
+    in property <string> current-media-usage-status;
+    in property <string> derived-cache-status;
+    in property <string> diagnostics;
+    in property <string> increment-status;
+    in property <string> processing-status;
+    in property <string> shortcut-status;
+    in property <string> sound-output-status;
+    in property <string> status;
+    in property <string> subtitle-processing-status;
+    in property <string> thumbnail-settings-status;
+    in property <string> transport-status;
+    in property <string> window-settings-status;
+    in-out property <bool> all-subtitles-box;
+    in-out property <bool> all-subtitles;
+    in-out property <bool> autoplay-next;
+    in-out property <bool> cache-tidy;
+    in-out property <int> cache-age;
+    in-out property <bool> controls-hide;
+    in-out property <bool> diagnostics-open;
+    in-out property <bool> escape-leaves;
+    in-out property <bool> one-bar;
+    in-out property <bool> pause-when-minimized;
+    in-out property <bool> processing-confirm;
+    in-out property <bool> processing-enabled;
+    in-out property <bool> processing-idle;
+    in-out property <bool> reduced-motion;
+    in-out property <bool> subtitle-processing-enabled;
+    in-out property <bool> subtitles-at-start;
+    in-out property <bool> thumbnail-preview-enabled;
+    in-out property <bool> thumbnail-timeline-enabled;
+    in-out property <bool> transparency;
+    in-out property <color> all-subtitles-box-color;
+    in-out property <color> all-subtitles-color;
+    in-out property <color> all-subtitles-outline-color;
+    in-out property <float> all-subtitles-box-cover;
+    in-out property <float> all-subtitles-box-size;
+    in-out property <float> all-subtitles-height;
+    in-out property <float> all-subtitles-outline;
+    in-out property <float> all-subtitles-size;
+    in-out property <int> all-subtitles-font;
+    in-out property <int> audio-defaults-mode;
+    in-out property <int> audio-language-index;
+    in-out property <int> audio-second-index;
+    in-out property <int> controls-hide-after;
+    in-out property <int> language-index;
+    in-out property <int> picture-index;
+    in-out property <int> processing-mode;
+    in-out property <int> processing-override;
+    in-out property <int> shortcut-capture;
+    in-out property <int> shortcut-clash;
+    in-out property <int> sound-output-index;
+    in-out property <int> subtitle-alphabet;
+    in-out property <int> subtitle-language-index;
+    in-out property <int> subtitle-second-index;
+    in-out property <int> theme-index;
+    in-out property <int> thumbnail-preview-mode;
+    in-out property <int> thumbnail-timeline-mode;
+    in-out property <string> audio-defaults-language;
+    in-out property <string> audio-defaults-second;
+    in-out property <string> cache-migration-destination;
+    in-out property <string> increment-rate-input;
+    in-out property <string> increment-volume-input;
+    in-out property <string> processing-idle-interval-seconds;
+    in-out property <string> seek-large-input;
+    in-out property <string> seek-step-input;
+    in-out property <string> shortcut-chord-input;
+    in-out property <string> shortcut-clash-keys;
+    in-out property <string> shortcut-clash-name;
+    in-out property <string> shortcut-problem;
+    callback audio-defaults-save-requested(int,string,string);
+    callback audio-policy-reapply-requested();
+    callback cache-folder-dialog-requested();
+    callback cache-folder-open-requested();
+    callback cache-folder-usual-requested();
+    callback cache-history-refresh-requested();
+    callback cache-history-retry-requested(string);
+    callback cache-migration-cancel-requested(string);
+    callback cache-migration-move-requested(string,string);
+    callback cache-migration-retry-requested(string,string);
+    callback cache-size-requested(string);
+    callback current-media-usage-requested();
+    callback derived-cache-cancel-requested();
+    property <bool> all-films;
+    callback derived-cache-clear-requested(int);
+    callback storage-film-delete-requested(string);
+    callback forget-requested(bool);
+    callback increment-set-requested(string,string);
+    callback interface-changed();
+    callback pause-when-minimized-requested(bool);
+    callback processing-idle-save-requested(string);
+    callback processing-override-requested(int);
+    callback processing-save-requested(int,bool,bool,bool);
+    callback settings-reset-requested(int);
+    callback shortcut-bind-requested(int,string);
+    callback shortcut-reset-requested(int);
+    callback shortcut-unbind-requested(int);
+    callback sound-output-requested(int);
+    callback sound-outputs-refresh-requested();
+    callback subtitle-processing-save-requested(bool);
+    callback subtitle-start-requested(bool, int, int);
+    callback thumbnail-preferences-save-requested(int,bool,int,bool);
+    callback transport-set-requested(string, string, bool);
+
+    callback drag();
+    callback dismiss();
+    in-out property <int> settings-page: 0;
+    out property <string> settings-search;
+    property <int> settings-shown: root.settings-search == "" ? root.settings-page : -1;
+    // Everything the pages offer; a test compares it with them.
+    property <[SettingName]> setting-names: [
+        { page: 0, part: T.common-general, name: T.common-language },
+        { page: 0, part: T.common-general, name: T.settings-general-theme },
+        { page: 0, part: T.common-general, name: T.common-picture },
+        { page: 0, part: T.common-general, name: T.settings-general-one-bar-at-top },
+        { page: 0, part: T.common-general, name: T.settings-general-transparent-panels },
+        { page: 0, part: T.common-general, name: T.settings-general-less-motion },
+        { page: 0, part: T.settings-general-playback-and-controls, name: T.settings-general-hide-controls-during-playback },
+        { page: 0, part: T.settings-general-playback-and-controls, name: T.settings-general-hide-them-after },
+        { page: 0, part: T.settings-general-playback-and-controls, name: T.settings-general-esc-leaves-full-screen },
+        { page: 0, part: T.settings-general-playback-and-controls, name: T.settings-general-play-next-video-playlist },
+        { page: 0, part: T.settings-general-playback-and-controls, name: T.settings-general-pause-when-minimized },
+        { page: 0, part: T.settings-marks-marks-in-films, name: T.settings-marks-colours-for-marks },
+        { page: 0, part: T.settings-marks-marks-in-films, name: T.settings-marks-shapes-for-marks },
+        { page: 1, part: T.settings-sound-sound-output, name: T.settings-sound-play-on },
+        { page: 1, part: T.settings-sound-tracks-new-videos, name: T.settings-sound-turn-on },
+        { page: 1, part: T.settings-sound-tracks-new-videos, name: T.common-preferred-language },
+        { page: 1, part: T.settings-sound-tracks-new-videos, name: T.common-second-language },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-when },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-prepare-sound },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-ask-first },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-prepare-playlist-while-nothing },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-wait-before-starts },
+        { page: 1, part: T.settings-sound-prepare-sound-advance, name: T.settings-sound-only-video },
+        { page: 2, part: T.common-subtitles, name: T.settings-subtitles-subtitles-on-new-videos },
+        { page: 2, part: T.common-subtitles, name: T.common-preferred-language },
+        { page: 2, part: T.common-subtitles, name: T.common-second-language },
+        { page: 2, part: T.common-subtitles, name: T.settings-subtitles-read-subtitles-fonts-from },
+        { page: 2, part: T.common-subtitles, name: T.settings-subtitles-letters-old-subtitle-files },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.settings-subtitles-one-look-all-films },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-font },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-size },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-colour },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-outline },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-colour-outline },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.common-box-behind-text },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.settings-subtitles-colour-box },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.settings-subtitles-strength-box },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.settings-subtitles-room-around-letters },
+        { page: 2, part: T.settings-subtitles-look-subtitles, name: T.settings-subtitles-distance-from-bottom },
+        { page: 3, part: T.settings-shortcuts-steps, name: T.settings-shortcuts-arrow-keys },
+        { page: 3, part: T.settings-shortcuts-steps, name: T.settings-shortcuts-arrow-keys-shift },
+        { page: 3, part: T.settings-shortcuts-steps, name: T.common-volume },
+        { page: 3, part: T.settings-shortcuts-steps, name: T.settings-shortcuts-speed-in-stages },
+        { page: 3, part: T.common-shortcuts, name: "" },
+        { page: 4, part: T.settings-previews-preview-pictures, name: T.common-playlist },
+        { page: 4, part: T.settings-previews-preview-pictures, name: T.settings-previews-show-playlist },
+        { page: 4, part: T.settings-previews-preview-pictures, name: T.settings-previews-time-bar },
+        { page: 4, part: T.settings-previews-preview-pictures, name: T.settings-previews-show-above-time-bar },
+        { page: 5, part: T.settings-storage-prepared-files, name: T.settings-storage-most-room },
+        { page: 5, part: T.settings-storage-prepared-files, name: T.settings-storage-make-room-itself },
+        { page: 5, part: T.settings-storage-prepared-files, name: T.settings-storage-delete-after },
+        { page: 5, part: T.settings-storage-remembered-films, name: "" },
+        { page: 5, part: T.settings-storage-films-prepared-files, name: "" },
+        { page: 5, part: T.settings-storage-folder-prepared-files, name: "" },
+        { page: 5, part: T.settings-storage-earlier-folders, name: "" },
+        { page: 6, part: T.settings-details-details-fault-finding, name: T.settings-details-show-details-over-film },
+        { page: 7, part: T.settings-about-about-tibro, name: T.settings-about-look-new-versions },
+        { page: 7, part: T.settings-about-about-tibro, name: T.settings-about-beta-versions-too },
+    ];
+    // A new page is there a moment later, and only then a name in it can say where it is.
+    property <bool> seek-soon;
+    Timer {
+        interval: 40ms;
+        running: root.seek-soon;
+        triggered => { root.seek-soon = false; Look.found-at = -1px; Look.seeking = true; }
+    }
+    property <length> found-at: Look.found-at;
+    changed found-at => {
+        if Look.seeking && self.found-at >= 0px {
+            Look.seeking = false;
+            pages.show(self.found-at - pages.absolute-position.y);
+        }
+    }
+    changed settings-shown => { pages.content-y = 0; }
+    function show-settings(page: int) {
+        root.settings-page = page;
+        root.settings-search = "";
+        if page == 1 { root.sound-outputs-refresh-requested(); }
+    }
+    function save-audio() { root.audio-defaults-save-requested(root.audio-defaults-mode, root.audio-defaults-language, root.audio-defaults-second); }
+    function save-subtitle-start() { root.subtitle-start-requested(root.subtitles-at-start, root.subtitle-language-index, root.subtitle-second-index); }
+    function save-processing() { root.processing-save-requested(root.processing-mode, root.processing-confirm, root.processing-idle, root.processing-enabled); }
+    function save-previews() { root.thumbnail-preferences-save-requested(root.thumbnail-preview-mode, root.thumbnail-preview-enabled, root.thumbnail-timeline-mode, root.thumbnail-timeline-enabled); }
+    function shortcut-wait(place: int) { root.shortcut-clash = -1; root.shortcut-problem = ""; root.shortcut-capture = place; }
+    // Nothing is searched for and no key is waited for when it opens again.
+    public function open-again() { root.mark-dialog = false; root.settings-search = ""; Look.found = ""; root.shortcut-wait(-1); first-key.focus(); root.sound-outputs-refresh-requested(); }
+    title: T.common-settings;
+    no-frame: true;
+    resize-border-width: 6px;
+    preferred-width: 920px;
+    preferred-height: 700px;
+    min-width: 640px;
+    min-height: 420px;
+    background: Look.solid;
+    default-font-family: "Segoe UI Variable";
+    forward-focus: first-key;
+    function show-look() { Look.light = root.light; Look.reduced-motion = root.reduced-motion; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed width => { Look.narrow = self.width < 800px; }
+    changed light => { root.show-look(); }
+    changed reduced-motion => { root.show-look(); }
+    // How far a page can be pushed together. More than nothing, and its rows cover each other.
+    out property <length> slack: sheet.preferred-height - sheet.min-height;
+    init => { root.show-look(); Look.narrow = self.width < 800px; }
+    first-key := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            TopBar {
+                background: Look.line;
+                text: root.title;
+                dragged => { root.drag(); }
+                BarButton { icon: "\u{e8bb}"; hint: T.common-close; closes: true; clicked => { root.dismiss(); } }
+            }
+            HorizontalLayout {
+                Rectangle {
+                    width: 200px;
+                    background: Look.fill;
+                    VerticalLayout {
+                        alignment: start;
+                        padding: 14px;
+                        spacing: 4px;
+                        TextField { icon: "\u{e721}"; text <=> root.settings-search; placeholder-text: T.common-search; }
+                        Rectangle { height: 6px; }
+                        for page[index] in [{ icon: "\u{e713}", text: T.common-general }, { icon: "\u{e767}", text: T.settings-pages-sound }, { icon: "\u{e7f0}", text: T.common-subtitles }, { icon: "\u{e765}", text: T.common-shortcuts }, { icon: "\u{e8b9}", text: T.settings-pages-previews }, { icon: "\u{eda2}", text: T.settings-pages-storage }, { icon: "\u{e946}", text: T.common-details }, { icon: "\u{e897}", text: T.settings-pages-about }]: GlassButton {
+                            icon: page.icon;
+                            text: page.text;
+                            leading: true;
+                            active: root.settings-shown == index;
+                            picks: true;
+                            clicked => { Look.found = ""; root.show-settings(index); }
+                        }
+                    }
+                }
+                pages := ScrollView {
+                    horizontal-stretch: 1;
+                    function show(at: length) {
+                        if at > self.visible-height - 80px {
+                            self.content-y = max(self.content-y - at + 60px, self.visible-height - self.content-height);
+                        }
+                    }
+                    sheet := VerticalLayout {
+                        alignment: start;
+                        padding: 24px;
+                        padding-top: 8px;
+                        spacing: 12px;
+                        if root.settings-search != "": VerticalLayout {
+                            property <[SettingName]> found: Words.find(root.setting-names, root.settings-search);
+                            spacing: 2px;
+                            Head { text: T.common-search; }
+                            for setting in self.found: GlassButton {
+                                text: setting.name == "" ? setting.part : setting.part + " · " + setting.name;
+                                leading: true;
+                                clicked => { Look.found = setting.name == "" ? setting.part : setting.name; Look.seeking = false; root.seek-soon = true; first-key.focus(); root.show-settings(setting.page); }
+                            }
+                            if self.found.length == 0: Note { text: T.settings-nothing-found; }
+                        }
+                        if root.settings-shown == 0: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e713}"; text: T.common-general; }
+                            Group {
+                                Field { icon: "\u{e774}"; text: T.common-language; Choice { label: T.common-language; width: 220px; model: T.languages; current-index <=> root.language-index; selected(value) => { root.interface-changed(); } } }
+                                Field { icon: "\u{e790}"; text: T.settings-general-theme; detail: T.settings-general-theme-hint; Choice { label: T.settings-general-theme; width: 220px; model: [T.settings-general-dark, T.settings-general-light, T.settings-general-follow-device]; current-index <=> root.theme-index; selected(value) => { root.interface-changed(); } } }
+                                Field { icon: "\u{e9a6}"; text: T.common-picture; detail: T.settings-general-picture-hint; Choice { label: T.common-picture; width: 220px; model: root.picture-names; current-index <=> root.picture-index; selected(value) => { root.interface-changed(); } } }
+                                GlassSwitch { text: T.settings-general-one-bar-at-top; detail: T.settings-general-one-bar-at-top-hint; checked <=> root.one-bar; toggled => { root.interface-changed(); } }
+                                GlassSwitch { text: T.settings-general-transparent-panels; detail: T.settings-general-transparent-panels-hint; checked <=> root.transparency; enabled: root.glass; toggled => { root.interface-changed(); } }
+                                GlassSwitch { text: T.settings-general-less-motion; detail: T.settings-general-less-motion-hint; checked <=> root.reduced-motion; toggled => { root.interface-changed(); } }
+                            }
+                            Head { icon: "\u{e768}"; text: T.settings-general-playback-and-controls; }
+                            Group {
+                                GlassSwitch { text: T.settings-general-hide-controls-during-playback; detail: T.settings-general-hide-controls-during-playback-hint; checked <=> root.controls-hide; toggled => { root.interface-changed(); } }
+                                if root.controls-hide: Field { text: T.settings-general-hide-them-after; Amount { stored: root.controls-hide-after; minimum: 1; maximum: 30; unit: T.units-seconds; label: T.settings-general-hide-them-after; chosen(value) => { root.controls-hide-after = round(value.to-float()); root.interface-changed(); } } }
+                                GlassSwitch { text: T.settings-general-esc-leaves-full-screen; detail: T.settings-general-esc-leaves-full-screen-hint; checked <=> root.escape-leaves; toggled => { root.interface-changed(); } }
+                                GlassSwitch { text: T.settings-general-play-next-video-playlist; detail: T.settings-general-play-next-video-playlist-hint; checked <=> root.autoplay-next; enabled: root.transport-enabled; toggled => { root.transport-set-requested(root.seek-step-input, root.seek-large-input, self.checked); } }
+                                GlassSwitch { text: T.settings-general-pause-when-minimized; detail: T.settings-general-pause-when-minimized-hint; checked <=> root.pause-when-minimized; enabled: root.window-settings-enabled; toggled => { root.pause-when-minimized-requested(self.checked); } }
+                                if Words.problem(root.window-settings-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.window-settings-status, T.language); }
+                            }
+                            Head { icon: "\u{e7c1}"; text: T.settings-marks-marks-in-films; }
+                            Group {
+                                Field { text: T.settings-marks-colours-for-marks; detail: T.settings-marks-colours-for-marks-hint; }
+                                MarkColorTiles {
+                                    colors: root.mark-colors;
+                                    picked(index) => { root.mark-color-at = index; root.open-mark-dialog(false); }
+                                    add => { root.open-mark-dialog(true); }
+                                    moved(from, to) => { root.mark-order-requested(true, from, to); }
+                                }
+                                Rectangle { height: 1px; background: Look.line; }
+                                Field { text: T.settings-marks-shapes-for-marks; detail: T.settings-marks-shapes-for-marks-hint; }
+                                MarkShapes {
+                                    shapes: root.mark-shapes;
+                                    picked(index) => { root.mark-shape-choice-requested(index); }
+                                    moved(from, to) => { root.mark-order-requested(false, from, to); }
+                                }
+                            }
+                        }
+                        if root.settings-shown == 1: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e7f5}"; text: T.settings-sound-sound-output; }
+                            Group {
+                                Field { text: T.settings-sound-play-on; detail: T.settings-sound-play-on-hint; Choice { label: T.settings-sound-play-on; width: 320px; model: root.sound-outputs; current-index <=> root.sound-output-index; selected(value) => { root.sound-output-requested(self.current-index); } } }
+                                if root.sound-output-status != "": Note { accessible-live-region: AccessibleLiveness.polite; text: root.sound-output-status; }
+                            }
+                            Head { icon: "\u{e9e9}"; text: T.settings-sound-tracks-new-videos; }
+                            Group {
+                                Field { text: T.settings-sound-turn-on; detail: T.settings-sound-turn-on-hint; Choice { label: T.settings-sound-turn-on; width: 220px; model: [T.settings-sound-one-track, T.settings-sound-the-best-choice, T.settings-sound-all-tracks]; current-index <=> root.audio-defaults-mode; enabled: root.audio-settings-enabled; selected(value) => { root.save-audio(); } } }
+                                Field { text: T.common-preferred-language; detail: T.settings-sound-preferred-language-hint; Choice { label: T.common-preferred-language; width: 220px; model: root.language-names; current-index <=> root.audio-language-index; enabled: root.audio-settings-enabled; selected(value) => { root.audio-defaults-language = root.language-codes[self.current-index]; root.save-audio(); } } }
+                                Field { text: T.common-second-language; detail: T.settings-sound-second-language-hint; Choice { label: T.common-second-language; width: 220px; model: root.language-names; current-index <=> root.audio-second-index; enabled: root.audio-settings-enabled; selected(value) => { root.audio-defaults-second = root.language-codes[self.current-index]; root.save-audio(); } } }
+                                if Words.problem(root.audio-settings-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.audio-settings-status, T.language); }
+                            }
+                            Buttons { GlassButton { text: T.settings-sound-use-video-now; enabled: root.ready && root.shared-controls-enabled; clicked => { root.audio-policy-reapply-requested(); } } }
+                            Head { icon: "\u{e9f5}"; text: T.settings-sound-prepare-sound-advance; }
+                            Group {
+                                Field { text: T.settings-sound-when; detail: T.settings-sound-when-hint; Choice { label: T.settings-sound-when; width: 260px; model: [T.settings-sound-never-use-videos-tracks, T.settings-sound-automatically-when-useful, T.settings-sound-always]; current-index <=> root.processing-mode; enabled: root.processing-settings-enabled; selected(value) => { root.save-processing(); } } }
+                                GlassSwitch { text: T.settings-sound-prepare-sound; detail: T.settings-sound-prepare-sound-hint; checked <=> root.processing-enabled; enabled: root.processing-settings-enabled; toggled => { root.save-processing(); } }
+                                GlassSwitch { text: T.settings-sound-ask-first; detail: T.settings-sound-ask-first-hint; checked <=> root.processing-confirm; enabled: root.processing-settings-enabled; toggled => { root.save-processing(); } }
+                                GlassSwitch { text: T.settings-sound-prepare-playlist-while-nothing; detail: T.settings-sound-prepare-playlist-while-nothing-hint; checked <=> root.processing-idle; enabled: root.processing-settings-enabled; toggled => { root.save-processing(); } }
+                                Field { text: T.settings-sound-wait-before-starts; Amount { stored: root.processing-idle-interval-seconds; minimum: 1; maximum: 30; unit: T.units-seconds; label: T.settings-sound-wait-before-starts; enabled: root.processing-settings-enabled; chosen(value) => { root.processing-idle-save-requested(value); } } }
+                                Field { text: T.settings-sound-only-video; detail: T.settings-sound-only-video-hint; Choice { label: T.settings-sound-only-video; width: 220px; model: [T.settings-sound-as-above, T.settings-sound-use-videos-tracks, T.common-prepare]; current-index <=> root.processing-override; enabled: root.processing-active-enabled; selected(value) => { root.processing-override-requested(self.current-index); } } }
+                                if Words.problem(root.processing-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.processing-status, T.language); }
+                            }
+                        }
+                        if root.settings-shown == 2: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e7f0}"; text: T.common-subtitles; }
+                            Group {
+                                GlassSwitch { text: T.settings-subtitles-subtitles-on-new-videos; detail: T.settings-subtitles-subtitles-on-new-videos-hint; checked <=> root.subtitles-at-start; enabled: root.subtitle-start-enabled; toggled => { root.save-subtitle-start(); } }
+                                Field { text: T.common-preferred-language; detail: T.settings-subtitles-preferred-language-hint; Choice { label: T.common-preferred-language; width: 220px; model: root.language-names; enabled: root.subtitle-start-enabled && root.subtitles-at-start; current-index <=> root.subtitle-language-index; selected(value) => { root.save-subtitle-start(); } } }
+                                Field { text: T.common-second-language; detail: T.settings-subtitles-second-language-hint; Choice { label: T.common-second-language; width: 220px; model: root.language-names; enabled: root.subtitle-start-enabled && root.subtitles-at-start; current-index <=> root.subtitle-second-index; selected(value) => { root.save-subtitle-start(); } } }
+                                GlassSwitch { text: T.settings-subtitles-read-subtitles-fonts-from; detail: T.settings-subtitles-read-subtitles-fonts-from-hint; checked <=> root.subtitle-processing-enabled; enabled: root.subtitle-processing-settings-enabled; toggled => { root.subtitle-processing-save-requested(self.checked); } }
+                                if Words.problem(root.subtitle-processing-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.subtitle-processing-status, T.language); }
+                                Field { text: T.settings-subtitles-letters-old-subtitle-files; detail: T.settings-subtitles-letters-old-subtitle-files-hint; Choice { label: T.settings-subtitles-letters-old-subtitle-files; width: 220px; model: [T.settings-subtitles-automatic, T.settings-subtitles-western-europe, T.settings-subtitles-central-europe, T.settings-subtitles-cyrillic, T.settings-subtitles-greek, T.settings-subtitles-turkish, T.settings-subtitles-hebrew, T.settings-subtitles-arabic, T.settings-subtitles-thai, T.settings-subtitles-japanese, T.settings-subtitles-chinese-simplified, T.settings-subtitles-chinese-traditional, T.settings-subtitles-korean]; current-index <=> root.subtitle-alphabet; selected(value) => { root.interface-changed(); } } }
+                            }
+                            Head { icon: "\u{e8d2}"; text: T.settings-subtitles-look-subtitles; }
+                            Group {
+                                GlassSwitch { text: T.settings-subtitles-one-look-all-films; detail: T.settings-subtitles-one-look-all-films-hint; checked <=> root.all-subtitles; toggled => { root.interface-changed(); } }
+                                Field { text: T.common-font; Choice { label: T.common-font; width: 220px; model: root.font-names; enabled: root.all-subtitles; current-index <=> root.all-subtitles-font; selected(value) => { root.interface-changed(); } } }
+                                Field { text: T.common-size; Measure { minimum: 12; maximum: 96; step: 1; enabled: root.all-subtitles; value <=> root.all-subtitles-size; label: T.common-size; changed(value) => { root.interface-changed(); } } }
+                                ColorField { text: T.common-colour; enabled: root.all-subtitles; value <=> root.all-subtitles-color; chosen => { root.interface-changed(); } }
+                                Field { text: T.common-outline; Measure { minimum: 0; maximum: 10; step: 0.5; enabled: root.all-subtitles; value <=> root.all-subtitles-outline; label: T.common-outline; changed(value) => { root.interface-changed(); } } }
+                                ColorField { text: T.common-colour-outline; enabled: root.all-subtitles; value <=> root.all-subtitles-outline-color; chosen => { root.interface-changed(); } }
+                                GlassSwitch { text: T.common-box-behind-text; checked <=> root.all-subtitles-box; enabled: root.all-subtitles; toggled => { root.interface-changed(); } }
+                                if root.all-subtitles && root.all-subtitles-box: VerticalLayout {
+                                    spacing: 10px;
+                                    ColorField { text: T.settings-subtitles-colour-box; value <=> root.all-subtitles-box-color; chosen => { root.interface-changed(); } }
+                                    Field { text: T.settings-subtitles-strength-box; Measure { minimum: 10; maximum: 100; step: 5; value <=> root.all-subtitles-box-cover; unit: "%"; label: T.settings-subtitles-strength-box; changed(value) => { root.interface-changed(); } } }
+                                    Field { text: T.settings-subtitles-room-around-letters; Measure { minimum: 0; maximum: 20; step: 1; value <=> root.all-subtitles-box-size; label: T.settings-subtitles-room-around-letters; changed(value) => { root.interface-changed(); } } }
+                                }
+                                Field { text: T.settings-subtitles-distance-from-bottom; Measure { minimum: 0; maximum: 340; step: 2; enabled: root.all-subtitles; value <=> root.all-subtitles-height; label: T.settings-subtitles-distance-from-bottom; changed(value) => { root.interface-changed(); } } }
+                            }
+                            Note { text: T.settings-subtitles-one-film-hint; }
+                        }
+                        if root.settings-shown == 3: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e893}"; text: T.settings-shortcuts-steps; }
+                            Group {
+                                Field { text: T.settings-shortcuts-arrow-keys; detail: T.settings-shortcuts-arrow-keys-hint; Amount { stored: root.seek-step-input; minimum: 1; maximum: 60; unit: T.units-seconds; label: T.settings-shortcuts-arrow-keys; enabled: root.transport-enabled; chosen(value) => { root.transport-set-requested(value, root.seek-large-input, root.autoplay-next); } } }
+                                Field { text: T.settings-shortcuts-arrow-keys-shift; Amount { stored: root.seek-large-input; minimum: 1; maximum: 120; unit: T.units-seconds; label: T.settings-shortcuts-arrow-keys-shift; enabled: root.transport-enabled; chosen(value) => { root.transport-set-requested(root.seek-step-input, value, root.autoplay-next); } } }
+                                Field { text: T.common-volume; detail: T.settings-shortcuts-volume-hint; Amount { stored: root.increment-volume-input; minimum: 1; maximum: 100; unit: "%"; label: T.common-volume; enabled: root.increment-settings-enabled; chosen(value) => { root.increment-set-requested(value, root.increment-rate-input); } } }
+                                Field { text: T.settings-shortcuts-speed-in-stages; Amount { stored: root.increment-rate-input; minimum: 1; maximum: 8; label: T.settings-shortcuts-speed-in-stages; enabled: root.increment-settings-enabled; chosen(value) => { root.increment-set-requested(root.increment-volume-input, value); } } }
+                                if Words.problem(root.increment-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.increment-status, T.language); }
+                                if Words.problem(root.transport-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.transport-status, T.language); }
+                            }
+                            Head { icon: "\u{e765}"; text: T.common-shortcuts; }
+                            if Words.problem(root.shortcut-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.shortcut-status, T.language); }
+                            Group {
+                                for row[index] in root.shortcut-rows: Rectangle {
+                                    border-radius: 8px;
+                                    background: root.shortcut-capture == row.place ? Look.fill-chosen : hover.has-hover ? Look.fill : transparent;
+                                    accessible-role: groupbox;
+                                    accessible-label: row.name;
+                                    accessible-description: row.keys;
+                                    hover := TouchArea { }
+                                    VerticalLayout {
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            padding-left: 8px;
+                                            height: 34px;
+                                            Silent { accessible-role: none; text: row.name; horizontal-stretch: 1; }
+                                            Label { accessible-live-region: AccessibleLiveness.polite; text: root.shortcut-capture == row.place ? T.settings-shortcuts-press-the-keys : row.keys; color: row.changed || root.shortcut-capture == row.place ? Look.accent : Look.soft; }
+                                            VerticalLayout { alignment: center; HorizontalLayout {
+                                                GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e70f}"; hint: T.settings-shortcuts-other-keys; picks: true; active: root.shortcut-capture == row.place; enabled: root.shortcut-settings-enabled; clicked => { root.shortcut-wait(self.active ? -1 : row.place); } }
+                                                GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e711}"; hint: T.settings-shortcuts-no-keys; enabled: root.shortcut-settings-enabled && row.keys != ""; clicked => { root.shortcut-wait(-1); root.shortcut-unbind-requested(row.place); } }
+                                                GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e7a7}"; hint: T.settings-shortcuts-as-at-first; enabled: root.shortcut-settings-enabled && row.changed; clicked => { root.shortcut-wait(-1); root.shortcut-reset-requested(row.place); } }
+                                            } }
+                                        }
+                                        if root.shortcut-capture == row.place && root.shortcut-clash >= 0: HorizontalLayout {
+                                            padding-left: 8px;
+                                            spacing: 8px;
+                                            Label { accessible-live-region: AccessibleLiveness.assertive; horizontal-stretch: 1; text: T.settings-shortcuts-keys-taken(root.shortcut-clash-keys, root.shortcut-clash-name); }
+                                            GlassButton { text: T.settings-shortcuts-use-it-here; clicked => { root.shortcut-unbind-requested(root.shortcut-clash); root.shortcut-bind-requested(row.place, root.shortcut-chord-input); root.shortcut-wait(-1); } }
+                                        }
+                                        if root.shortcut-capture == row.place && root.shortcut-problem != "": Label { accessible-live-region: AccessibleLiveness.assertive; text: Words.say(root.shortcut-problem, T.language); }
+                                    }
+                                }
+                            }
+                        }
+                        if root.settings-shown == 4: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e8b9}"; text: T.settings-previews-preview-pictures; }
+                            Group {
+                                Field { text: T.common-playlist; detail: T.settings-previews-playlist-hint; Choice { label: T.common-playlist; width: 200px; model: [T.common-off, T.settings-previews-when-needed, T.settings-previews-also-in-advance]; current-index <=> root.thumbnail-preview-mode; enabled: root.thumbnail-settings-enabled; selected(value) => { root.save-previews(); } } }
+                                GlassSwitch { text: T.settings-previews-show-playlist; checked <=> root.thumbnail-preview-enabled; enabled: root.thumbnail-settings-enabled && root.thumbnail-preview-mode != 0; toggled => { root.save-previews(); } }
+                                Field { text: T.settings-previews-time-bar; detail: T.settings-previews-time-bar-hint; Choice { label: T.settings-previews-time-bar; width: 200px; model: [T.common-off, T.settings-previews-when-needed, T.settings-previews-also-in-advance]; current-index <=> root.thumbnail-timeline-mode; enabled: root.thumbnail-settings-enabled; selected(value) => { root.save-previews(); } } }
+                                GlassSwitch { text: T.settings-previews-show-above-time-bar; checked <=> root.thumbnail-timeline-enabled; enabled: root.thumbnail-settings-enabled && root.thumbnail-timeline-mode != 0; toggled => { root.save-previews(); } }
+                                if Words.problem(root.thumbnail-settings-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.thumbnail-settings-status, T.language); }
+                            }
+                        }
+                        if root.settings-shown == 5: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{eda2}"; text: T.settings-storage-prepared-files; }
+                            Group {
+                                Field { text: T.settings-storage-most-room; detail: T.settings-storage-most-room-hint; Amount { stored: root.cache-size; minimum: 0.5; maximum: 500; step: 0.5; unit: "GB"; label: T.settings-storage-most-room; chosen(value) => { root.cache-size-requested(value); } } }
+                                GlassSwitch { text: T.settings-storage-make-room-itself; detail: T.settings-storage-make-room-itself-hint; checked <=> root.cache-tidy; toggled => { root.interface-changed(); } }
+                                Field { text: T.settings-storage-delete-after; detail: T.settings-storage-delete-after-hint; Choice { label: T.settings-storage-delete-after; width: 200px; model: [T.settings-storage-never, T.settings-storage-days(7), T.settings-storage-days(14), T.settings-storage-days(30), T.settings-storage-days(45), T.settings-storage-days(90), T.settings-storage-days(180), T.settings-storage-days(365)]; current-index <=> root.cache-age; selected(value) => { root.interface-changed(); } } }
+                            }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Label { text: T.settings-storage-used-now; horizontal-stretch: 1; }
+                                Label { text: root.storage-total; color: Look.soft; }
+                            }
+                            if root.storage-full: Note { text: T.settings-storage-full; }
+                            for row in root.storage-rows: Card {
+                                accessible-role: groupbox;
+                                accessible-label: row.name;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Label { text: row.name; horizontal-stretch: 1; }
+                                    Label { text: row.size; color: Look.soft; }
+                                    GlassButton { icon: "\u{e74d}"; hint: T.common-delete; enabled: root.derived-cache-controls-enabled && row.part > 0; clicked => { root.derived-cache-clear-requested(row.scope); } }
+                                }
+                                Rectangle {
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Look.track;
+                                    Rectangle { x: 0; width: parent.width * row.part; border-radius: 2px; background: Look.accent; }
+                                }
+                            }
+                            Buttons {
+                                GlassButton { text: T.settings-storage-delete-files-video; enabled: root.derived-cache-controls-enabled && root.ready; clicked => { root.derived-cache-clear-requested(3); } }
+                                GlassButton { text: T.settings-storage-delete-everything; enabled: root.derived-cache-controls-enabled; clicked => { root.derived-cache-clear-requested(4); } }
+                                if root.derived-cache-cancel-enabled: GlassButton { text: T.common-stop; clicked => { root.derived-cache-cancel-requested(); } }
+                            }
+                            if root.ready && !root.paused: Note { text: T.settings-storage-pause-to-delete; }
+                            if Words.problem(root.derived-cache-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.derived-cache-status, T.language); }
+                            Note { text: T.settings-storage-prepared-files-hint; }
+                            Head { icon: "\u{e81c}"; text: T.settings-storage-remembered-films; }
+                            Note { text: T.settings-storage-remembered-films-hint; }
+                            Buttons {
+                                property <bool> sure;
+                                Timer { interval: 5s; running: parent.sure; triggered => { parent.sure = false; } }
+                                GlassButton { text: T.settings-storage-forget-this-film; enabled: root.derived-cache-controls-enabled && root.ready; clicked => { root.forget-requested(false); } }
+                                GlassButton { text: parent.sure ? T.settings-storage-forget-all-confirm : T.settings-storage-forget-all-films; primary: parent.sure; enabled: root.derived-cache-controls-enabled; clicked => { if parent.sure { root.forget-requested(true); } parent.sure = !parent.sure; } }
+                            }
+                            Head { icon: "\u{e8b2}"; text: T.settings-storage-films-prepared-files; }
+                            if root.storage-films.length == 0: Note { text: T.settings-storage-none-yet; }
+                            for film[index] in root.storage-films: Rectangle {
+                                // Ten say enough until someone asks for all.
+                                visible: index < 10 || root.all-films;
+                                height: self.visible ? film-card.preferred-height : 0px;
+                                film-card := Card {
+                                    accessible-role: groupbox;
+                                    accessible-label: film.name;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            Label { text: film.name; overflow: elide; }
+                                            Label { text: film.folder; color: Look.soft; font-size: 12px; overflow: elide; }
+                                        }
+                                        Label { text: film.size; color: Look.soft; }
+                                        GlassButton { icon: "\u{e74d}"; hint: T.common-delete; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(film.path); } }
+                                    }
+                                }
+                            }
+                            Buttons {
+                                if root.storage-films.length > 10: GlassButton { text: root.all-films ? T.settings-storage-show-fewer : T.settings-storage-show-all(root.storage-films.length); clicked => { root.all-films = !root.all-films; } }
+                                if root.storage-films.length > 0: GlassButton { text: T.settings-storage-delete-files-films-gone; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(""); } }
+                            }
+                            Head { icon: "\u{e8b7}"; text: T.settings-storage-folder-prepared-files; }
+                            Card {
+                                Label { text: root.cache-folder; }
+                                Buttons {
+                                    GlassButton { icon: "\u{e838}"; text: T.settings-storage-open-folder; enabled: root.cache-folder != ""; clicked => { root.cache-folder-open-requested(); } }
+                                    GlassButton { text: T.settings-storage-back-usual-folder; enabled: root.cache-migration-enabled && root.cache-folder-moved; clicked => { root.cache-folder-usual-requested(); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                TextField { horizontal-stretch: 1; text <=> root.cache-migration-destination; placeholder-text: T.settings-storage-new-folder; }
+                                GlassButton { text: T.settings-storage-choose; clicked => { root.cache-folder-dialog-requested(); } }
+                            }
+                            Buttons {
+                                GlassButton { text: T.settings-storage-move-there; enabled: root.cache-migration-enabled; clicked => { root.cache-migration-move-requested(root.cache-migration-destination, root.cache-migration-context); } }
+                                if root.cache-migration-retry-enabled && root.cache-migration-destination == root.cache-migration-retry-destination: GlassButton { text: T.common-try-again; clicked => { root.cache-migration-retry-requested(root.cache-migration-destination, root.cache-migration-operation); } }
+                                if root.cache-migration-cancel-enabled: GlassButton { text: T.common-stop; clicked => { root.cache-migration-cancel-requested(root.cache-migration-operation); } }
+                            }
+                            if Words.problem(root.cache-migration-status, T.language) != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.problem(root.cache-migration-status, T.language); }
+                            Head { icon: "\u{e81c}"; text: T.settings-storage-earlier-folders; }
+                            if root.cache-folders.length == 0: Note { text: T.settings-storage-none-yet; }
+                            for folder in root.cache-folders: Card {
+                                accessible-role: groupbox;
+                                accessible-label: folder;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Label { text: folder; horizontal-stretch: 1; }
+                                    GlassButton { text: T.settings-storage-use; hint: T.settings-storage-move-files-there; enabled: root.cache-migration-enabled; clicked => { root.cache-migration-destination = folder; root.cache-migration-move-requested(folder, root.cache-migration-context); } }
+                                }
+                            }
+                        }
+                        if root.settings-shown == 6: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e9d9}"; text: T.settings-details-details-fault-finding; }
+                            GlassSwitch { text: T.settings-details-show-details-over-film; detail: T.settings-details-show-details-over-film-hint; checked <=> root.diagnostics-open; }
+                            Note { text: Words.say(root.status, T.language); }
+                            if root.diagnostics != "": VerticalLayout {
+                        spacing: 10px;
+                        report := TextInput { accessible-label: T.settings-details-details-fault-finding; text: root.diagnostics; read-only: true; wrap: word-wrap; font-family: "Cascadia Mono"; font-size: 12px; color: Look.soft; selection-background-color: Look.accent; selection-foreground-color: Look.accent-ink; }
+                        Buttons { GlassButton { icon: "\u{e8c8}"; text: T.settings-details-copy; hint: T.settings-details-copy-details-send-them; clicked => { report.select-all(); report.copy(); report.clear-selection(); } } }
+                    }
+                            if root.ready: Buttons { GlassButton { text: T.settings-details-how-much-does-video; clicked => { root.current-media-usage-requested(); } } }
+                            if root.ready: Note { text: Words.say(root.current-media-usage-status, T.language); }
+                            Buttons {
+                                GlassButton { text: T.settings-details-show-earlier-folders; enabled: root.cache-history-refresh-enabled; clicked => { root.cache-history-refresh-requested(); } }
+                                GlassButton { text: T.settings-details-note-folder-again; enabled: root.cache-history-retry-enabled; clicked => { root.cache-history-retry-requested(root.cache-migration-context); } }
+                            }
+                            Note { text: Words.say(root.cache-history-status, T.language); }
+                        }
+                        if root.settings-shown == 7: VerticalLayout {
+                            spacing: 10px;
+                            Head { icon: "\u{e897}"; text: T.settings-about-about-tibro; }
+                            HorizontalLayout { alignment: start; Image { accessible-role: none; source: Look.logo; width: 72px; height: 72px; } }
+                            Label { text: T.common-version-number(root.version); }
+                            if root.update-possible: GlassSwitch { text: T.settings-about-look-new-versions; detail: T.settings-about-look-new-versions-hint; checked <=> root.look-for-updates; toggled => { root.interface-changed(); } }
+                            if root.update-possible: GlassSwitch { text: T.settings-about-beta-versions-too; detail: T.settings-about-beta-versions-too-hint; checked <=> root.beta-updates; toggled => { root.interface-changed(); root.update-beta-chosen(); } }
+                            if root.update-possible: Buttons {
+                                GlassButton { text: root.update-busy ? T.common-one-moment : T.settings-about-look-now; enabled: !root.update-busy; clicked => { root.update-look-requested(true); } }
+                            }
+                            if root.update-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.update-message, T.language); }
+                            Note { text: T.settings-about-license; }
+                            // The licence of Slint asks for this picture.
+                            AboutSlint { height: 130px; }
+                            Note { text: root.credit; }
+                        }
+                        if root.settings-shown >= 0 && root.settings-shown < 6: ResetPage { page: root.settings-shown; confirmed => { root.settings-reset-requested(root.settings-shown); } }
+                    }
+                }
+            }
+        }
+    }
+    if root.mark-dialog: Dialog {
+        y: 40px;
+        height: root.height - 40px;
+        title: root.mark-new ? T.settings-marks-add-a-colour : T.settings-marks-change-the-colour;
+        confirm: T.common-apply;
+        other: root.mark-new ? "" : T.common-delete;
+        other-enabled: root.mark-colors.length > 1;
+        other-chosen => { root.mark-color-choice-requested("delete", root.mark-color-at, root.mark-paint); root.close-mark-dialog(); }
+        confirmed => { root.apply-mark-color(); }
+        cancelled => { root.close-mark-dialog(); }
+        ColorArea { wide: 300px; tall: 170px; value <=> root.mark-paint; }
+        HorizontalLayout {
+            spacing: 10px;
+            // As it was, and as it will be.
+            if !root.mark-new: MarkSign { y: 7px; paint: root.mark-colors[root.mark-color-at]; size: 20px; }
+            if !root.mark-new: Text { text: "\u{e72a}"; font-family: Look.icon-font; accessible-role: none; font-size: 10px; color: Look.soft; vertical-alignment: center; }
+            MarkSign { y: 7px; paint: root.mark-paint; size: 20px; }
+            Label { horizontal-stretch: 1; text: Words.say(Paint.name(root.mark-paint), T.language); }
+            ColorNumber { width: 104px; label: T.common-colour; value <=> root.mark-paint; }
+        }
+    }
+    Rectangle { border-width: 1px; border-color: Look.edge; }
+    Tip { }
+}

@@ -1,0 +1,1357 @@
+import { Palette } from "std-widgets.slint";
+import { Look, Colors, Glass, GlassButton, MarkSign, MarkShape, MarkColors, MarkIcons, Segments, Words, SettingName, GlassSlider, GlassSwitch, Label, Note, Field, Buttons, Card, Popup, SidePanel, Tip, Menu, MenuEntry, Paint, Choice, Measure, TextField, TopBar, BarButton } from "glass.slint";
+import { PlaylistBody, PlaylistDiagnosticRow, PlaylistWindow } from "playlist.slint";
+import { FilmWindow, FilmFact } from "film.slint";
+import { SettingsWindow, StorageRow, StorageFilm, ShortcutRow } from "settings.slint";
+import { T } from "texts.slint";
+export { FilmWindow, FilmFact, PlaylistDiagnosticRow, PlaylistWindow, SettingsWindow, StorageRow, StorageFilm, ShortcutRow, T, Words, Look, Paint, Colors, MarkShape }
+
+export struct CaptionLayer { bitmap: image, left: float, top: float, w: float, h: float }
+export struct AudioTrackRow { label: string, detail: string, gain: float, muted: bool, enabled: bool }
+export struct SubtitleTrackRow { label: string, detail: string, enabled: bool, status: string, removable: bool }
+export struct OnlineSubtitleRow { name: string, detail: string }
+// The shortcuts that are shown beside a name, as the user reads them.
+// Where it is in the film as a part of its length. Only a chapter has a number.
+export struct UpdateChange { version: string, date: string, text: string }
+export struct MarkRow { at: float, time: string, name: string, color: color, icon: int, chapter: int }
+export struct KeyNames { mark: string, play: string, stop: string, video-loop: string, playlist-loop: string, mute: string, audio: string, subtitles: string, previous: string, next: string, fullscreen: string, open: string, settings: string }
+component Landing inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> text;
+    alignment: center;
+    spacing: 12px;
+    Text { text: root.icon; font-family: Look.icon-font; accessible-role: none; font-size: 40px; color: Look.accent; horizontal-alignment: center; }
+    Label { text: root.text; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+}
+export component PlayerWindow inherits Window {
+    in property <string> application-title: "Tibro";
+    title: application-title;
+    icon: Look.logo;
+    out property <image> logo: Look.logo;
+    preferred-width: 1000px;
+    preferred-height: 680px;
+    min-width: 640px;
+    min-height: 420px;
+    background: #0C1016;
+    default-font-family: "Segoe UI Variable";
+    forward-focus: player-keys;
+    out property <bool> player-shortcuts-focus: player-keys.has-focus && !root.shortcut-panel-open;
+    // Asks for the settings. The player shows them in their own window and takes this back.
+    in-out property <bool> shortcut-panel-open: false;
+    changed shortcut-panel-open => { if self.shortcut-panel-open { root.settings-requested(true); } }
+    in-out property <bool> settings-apart: false;
+    callback settings-requested(bool);
+    public function focus-player() { root.shortcut-context-changed(); root.shortcut-panel-open = false; player-keys.focus(); }
+
+    in property <[string]> shortcut-actions;
+    in-out property <int> shortcut-action-index: 0;
+    in-out property <string> shortcut-chord-input;
+    in property <bool> shortcut-settings-enabled: false;
+    in property <string> shortcut-status;
+    in property <string> shortcut-selected-binding;
+    in property <string> shortcut-selected-availability;
+    in property <[ShortcutRow]> shortcut-rows;
+    // The action that waits for its new keys, or -1. Then the next keys come from the player's code.
+    in-out property <int> shortcut-capture: -1;
+    // Another action has the keys already.
+    in-out property <int> shortcut-clash: -1;
+    in-out property <string> shortcut-clash-name;
+    in-out property <string> shortcut-clash-keys;
+    in-out property <string> shortcut-problem;
+    // The size of what the player prepared.
+    in property <[StorageRow]> storage-rows;
+    in property <[StorageFilm]> storage-films;
+    // What all of it takes, beside the most it may take.
+    in property <string> storage-total;
+    in property <bool> storage-full;
+    // Its files. No path: of all films that are gone.
+    callback storage-film-delete-requested(string);
+    callback forget-requested(bool);
+    in property <bool> cannot-save;
+    callback cache-folder-dialog-requested();
+    // Everything of one page as it was at first.
+    callback settings-reset-requested(int);
+    in property <[string]> language-names;
+    in property <[string]> language-codes;
+    in-out property <int> audio-language-index: 0;
+    in-out property <int> audio-second-index: 0;
+    callback shortcut-selected(int);
+    callback shortcut-bind-requested(int,string);
+    callback shortcut-unbind-requested(int);
+    callback shortcut-reset-requested(int);
+    callback shortcut-reset-all-requested();
+    callback shortcut-context-changed();
+    in-out property <string> increment-volume-input: "5";
+    in-out property <string> increment-rate-input: "1";
+    in-out property <string> increment-committed-token;
+    in property <bool> increment-settings-enabled: false;
+    in property <string> increment-status;
+    callback increment-set-requested(string,string);
+    callback increment-reset-requested();
+    in-out property <int> audio-defaults-mode: 1;
+    in-out property <string> audio-defaults-language: "en";
+    in-out property <string> audio-defaults-second;
+    in-out property <string> audio-defaults-token;
+    in property <bool> audio-settings-enabled: false;
+    in property <string> audio-settings-status;
+    callback audio-defaults-save-requested(int,string,string);
+    callback audio-defaults-reset-requested();
+    public function open-shortcut-editor() { root.shortcut-context-changed(); root.shortcut-panel-open = true; }
+
+    in-out property <bool> playlist-panel-open: false;
+    in property <[PlaylistDiagnosticRow]> playlist-rows;
+    in property <string> playlist-status;
+    in property <bool> playlist-controls-enabled: false;
+    in-out property <string> playlist-id-input;
+    in-out property <string> playlist-window-input: "0";
+    callback playlist-panel-requested(bool);
+    // The list is in its own window. The panel stays closed then.
+    in property <bool> playlist-apart;
+    callback playlist-apart-requested(bool);
+    // The panel was pulled out of the player by its title.
+    callback playlist-pulled(length, length, length, length);
+    out property <bool> playlist-pulling: playlist-panel.title-pressed;
+    // That window is held over the place where it docks.
+    in-out property <bool> playlist-dock-preview;
+    // That window is being moved, so the place is shown.
+    in-out property <bool> playlist-dock-hint;
+    callback playlist-rows-ending(int);
+    callback playlist-window-requested(string);
+    callback playlist-append-requested(string,string,string);
+    callback playlist-select-requested(string);
+    callback playlist-remove-requested(string);
+    callback playlist-details-requested(string);
+    callback playlist-clear-requested();
+    callback playlist-sort-requested(int);
+    in property <image> thumbnail-poster;
+    in property <image> thumbnail-hover-image;
+    in property <bool> thumbnail-hover-visible: false;
+    in property <string> thumbnail-hover-time;
+    in property <string> thumbnail-status;
+    in property <string> transport-status;
+    in-out property <bool> pause-when-minimized: true;
+    in property <bool> window-settings-enabled: false;
+    in property <string> window-settings-status;
+    callback pause-when-minimized-requested(bool);
+    callback window-preferences-reset-requested();
+    in property <bool> thumbnail-settings-enabled: false;
+    in property <string> thumbnail-settings-status;
+    in property <string> current-media-usage-status;
+    callback current-media-usage-requested();
+    in property <bool> derived-cache-controls-enabled: false;
+    in property <bool> derived-cache-cancel-enabled: false;
+    in-out property <int> derived-cache-scope: 0;
+    in property <string> derived-cache-status;
+    callback derived-cache-clear-requested(int);
+    callback derived-cache-cancel-requested();
+    in-out property <string> cache-migration-destination;
+    in property <bool> cache-migration-enabled: false;
+    in property <bool> cache-migration-retry-enabled: false;
+    in property <bool> cache-migration-cancel-enabled: false;
+    in property <string> cache-migration-context;
+    in property <string> cache-migration-operation;
+    in property <string> cache-migration-retry-destination;
+    in property <string> cache-migration-status;
+    callback cache-migration-move-requested(string,string);
+    callback cache-migration-retry-requested(string,string);
+    callback cache-migration-cancel-requested(string);
+    in property <bool> cache-history-refresh-enabled: false;
+    in property <bool> cache-history-retry-enabled: false;
+    in property <string> cache-history-status;
+    callback cache-history-refresh-requested();
+    callback cache-history-retry-requested(string);
+    in-out property <int> thumbnail-preview-mode: 2;
+    in-out property <int> thumbnail-timeline-mode: 0;
+    in-out property <bool> thumbnail-preview-enabled: true;
+    in-out property <bool> thumbnail-timeline-enabled: false;
+    in-out property <string> thumbnail-settings-token;
+    callback thumbnail-preferences-save-requested(int,bool,int,bool);
+    callback thumbnail-preferences-reset-requested();
+    in property <bool> subtitle-processing-settings-enabled: false;
+    in property <string> subtitle-processing-status;
+    in-out property <bool> subtitle-processing-enabled: true;
+    in-out property <string> subtitle-processing-token;
+    callback subtitle-processing-save-requested(bool);
+    callback subtitle-processing-reset-requested();
+    in property <bool> processing-settings-enabled;
+    in property <bool> processing-active-enabled;
+    in property <bool> processing-can-prepare;
+    in-out property <string> processing-active-token;
+    in-out property <string> processing-prompt-token;
+    in property <bool> processing-prompt-open;
+    in property <bool> processing-retry-enabled;
+    in property <string> processing-status;
+    in-out property <int> processing-mode: 1;
+    in-out property <int> processing-override: 0;
+    in-out property <bool> processing-confirm: true;
+    in-out property <bool> processing-idle: false;
+    in-out property <string> processing-idle-interval-seconds: "3";
+    callback processing-idle-save-requested(string);
+    in-out property <bool> processing-enabled: true;
+    in-out property <string> processing-settings-token;
+    callback processing-save-requested(int,bool,bool,bool);
+    callback processing-reset-requested();
+    callback processing-override-requested(int);
+    callback processing-prepare-requested();
+    callback processing-retry-requested();
+    callback processing-answer-requested(bool,bool);
+    in property <bool> thumbnail-hover-enabled: true;
+    in property <bool> thumbnail-controls-enabled: false;
+    callback thumbnail-hover-requested(float);
+    callback thumbnail-hover-cleared();
+    callback thumbnail-cache-clear-requested();
+    in property <image> video;
+    in property <[CaptionLayer]> captions;
+    in property <float> video-ratio: 1.777778;
+    in property <string> filename;
+    in property <bool> source-controls-visible: false;
+    in-out property <string> source-path;
+    in property <string> status;
+    in property <string> diagnostics: "Source FPS: unknown | UI FPS: warming up";
+    in property <string> position-text: "0:00";
+    in-out property <float> progress: 0;
+    in property <bool> paused: false;
+    in property <bool> ready: false;
+    in property <bool> shared-controls-enabled: false;
+    in property <bool> can-recover: false;
+    in-out property <[AudioTrackRow]> audio-tracks;
+    in-out property <float> master-gain: 25;
+    in-out property <bool> master-muted: false;
+    in-out property <int> playback-rate-index: 4;
+    in property <[string]> subtitle-tracks;
+    in property <[SubtitleTrackRow]> subtitle-layers;
+    in-out property <int> subtitle-track-index: 0;
+    in-out property <bool> subtitles-enabled: true;
+    in property <string> subtitle-status;
+    in-out property <float> subtitle-offset: 0;
+    in property <string> subtitle-offset-label: "0.0 s";
+    in-out property <float> subtitle-size: 24;
+    in-out property <float> subtitle-outline: 1;
+    // Places in the lists below, or -1.
+    in-out property <int> subtitle-font: 0;
+    in-out property <int> subtitle-color: 0;
+    in-out property <int> subtitle-outline-color: 5;
+    in-out property <int> subtitle-box: 0;
+    in-out property <int> subtitle-place: 0;
+    in-out property <float> subtitle-height: 24;
+    in-out property <float> subtitle-sides: 20;
+    out property <[string]> font-names: [T.subtitles-look-as-in-file, "Arial", "Calibri", "Cambria", "Comic Sans MS", "Consolas", "Courier New", "Georgia", "Impact", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+    property <[string]> color-names: [T.colors-white, T.colors-yellow, T.colors-cyan, T.colors-green, T.colors-orange, T.colors-black];
+    // The look of the chosen subtitle is unfolded.
+    property <bool> adjusting;
+    in-out property <int> all-subtitles-font: 0;
+    in-out property <bool> audio-panel-open: false;
+    in-out property <bool> subtitle-panel-open: false;
+    out property <float> fitted-width: fitted.width / 1px;
+    out property <float> fitted-height: fitted.height / 1px;
+    callback open-requested();
+    callback source-open-requested(string);
+    callback toggle-play-requested();
+    callback seek-requested(float);
+    callback close-requested();
+    callback frame-ready();
+    callback master-volume-requested(float);
+    callback master-mute-requested();
+    callback audio-volume-requested(int, float);
+    callback audio-mute-requested(int);
+    callback audio-enable-requested(int);
+    callback audio-solo-requested(int);
+    callback audio-all-requested();
+    callback audio-none-requested();
+    callback audio-policy-reapply-requested();
+    callback audio-policy-reset-override-requested();
+    callback subtitle-layer-enable-requested(int);
+    callback subtitle-layer-solo-requested(int);
+    callback subtitle-layer-retry-requested(int);
+    callback subtitle-layer-remove-requested(int);
+    callback subtitle-all-requested();
+    callback subtitle-none-requested();
+    callback subtitle-timing-reset();
+    callback subtitle-import-requested(string);
+    callback rate-requested(int);
+    callback subtitle-enabled-requested();
+    callback subtitle-track-requested(int);
+    callback subtitle-offset-requested(float);
+    callback subtitle-offset-step(int);
+    callback subtitle-size-requested(float);
+    callback subtitle-outline-requested(float);
+    callback subtitle-color-requested(int);
+    callback subtitle-font-requested(int);
+    callback subtitle-outline-color-requested(int);
+    callback subtitle-box-requested(int);
+    callback subtitle-place-requested(int);
+    callback subtitle-height-requested(float);
+    callback subtitle-sides-requested(float);
+    callback subtitle-style-reset();
+    callback recover-requested();
+    // ---- Parts that only the window itself needs
+    in property <bool> glass: true;
+    in-out property <bool> diagnostics-open: false;
+    in-out property <bool> fullscreen: false;
+    in-out property <bool> speed-panel-open: false;
+    in-out property <bool> picture-panel-open: false;
+    in property <KeyNames> key-names;
+    // The whole picture, no black bars, a point of the screen for each of the film, no matter
+    // the shape, or a shape of the user's choice.
+    in-out property <int> picture-index: 0;
+    callback stop-requested();
+    // How often this video plays in all, and how many plays are left with the one that runs.
+    // 1 is no loop, 0 has no end.
+    in-out property <int> video-plays: 1;
+    in property <int> video-plays-left: 1;
+    callback video-plays-requested(int);
+    in-out property <bool> loop-panel-open: false;
+    in-out property <bool> marks-panel-open: false;
+    in-out property <[MarkRow]> marks;
+    // A new version: 0 none, 1 found, 2 being fetched, 3 waits for a new start.
+    in-out property <bool> update-possible;
+    in-out property <bool> look-for-updates: true;
+    in-out property <bool> update-busy;
+    in-out property <int> update-state;
+    in-out property <float> update-part;
+    in-out property <string> update-version;
+    in-out property <string> update-message;
+    in-out property <[UpdateChange]> update-changes;
+    in-out property <bool> update-panel-open;
+    in-out property <bool> update-strip;
+    callback update-look-requested(bool);
+    in-out property <bool> beta-updates;
+    callback update-beta-chosen();
+    callback update-fetch-requested();
+    callback update-restart-requested();
+    callback update-told();
+    // The last one that the film has passed, and the one whose name is being written.
+    in-out property <int> mark-now: -1;
+    in-out property <int> mark-editing: -1;
+    in property <bool> chapters-edited;
+    // For a part of the length; empty if there is none.
+    pure callback mark-name(float) -> string;
+    callback mark-add-requested();
+    callback mark-seek-requested(int);
+    callback mark-name-requested(int, string);
+    callback mark-color-requested(int, color);
+    // Whether it is a chapter.
+    callback mark-kind-requested(int, bool);
+    // What is offered for marks: colours, every shape, and the shapes that are not hidden.
+    in-out property <[color]> mark-colors;
+    in-out property <[MarkShape]> mark-shapes;
+    in-out property <[int]> mark-icons;
+    callback mark-color-choice-requested(string, int, color);
+    callback mark-shape-choice-requested(int);
+    callback mark-order-requested(bool, int, int);
+    callback mark-choices-reset-requested();
+    callback mark-icon-requested(int, int);
+    callback mark-move-requested(int);
+    callback mark-delete-requested(int);
+    callback chapters-restore-requested();
+    in-out property <bool> playlist-loop: false;
+    property <string> video-loop-name: root.video-plays == 1 ? T.loop-is-off : root.video-plays == 0 ? T.loop-is-forever : T.loop-left(root.video-plays-left);
+    // The shortcuts also say what it is now.
+    public function toggle-video-loop() { root.video-plays = root.video-plays == 1 ? 0 : 1; root.video-plays-requested(root.video-plays); root.tell(3); root.wake(); }
+    public function toggle-playlist-loop() { root.playlist-loop-requested(); root.tell(4); root.wake(); }
+    public function playlist-loop-requested() { root.playlist-loop = !root.playlist-loop; root.interface-changed(); }
+    out property <[string]> picture-names: [T.picture-fit, T.picture-fill-the-window, T.picture-original-size, T.picture-stretch, "16:9", "4:3", "21:9"];
+    // Our own bar at the top instead of the one of Windows.
+    in-out property <bool> one-bar: false;
+    // Our maximise button, in pixels of the screen, for the menu of Windows 11 that places windows.
+    // Windows then keeps the mouse from us there and tells what it does.
+    property <Point> maximize-at;
+    out property <bool> maximize-usable: root.one-bar && !root.fullscreen && root.controls-visible && !root.menu-open;
+    out property <float> maximize-left: root.maximize-at.x / 1phx;
+    out property <float> maximize-top: root.maximize-at.y / 1phx;
+    out property <float> maximize-width: 46px / 1phx;
+    out property <float> maximize-height: root.title-height / 1phx;
+    in property <int> maximize-mouse;
+    public function toggle-maximized() { root.maximized = !root.maximized; }
+    callback window-drag-requested();
+    callback window-menu-requested(length, length);
+    no-frame: root.one-bar;
+    resize-border-width: root.one-bar && !root.fullscreen && !root.maximized ? 6px : 0px;
+    property <bool> menu-open;
+    property <length> menu-x;
+    property <length> menu-y;
+    function menu-do(id: int) {
+        root.menu-open = false;
+        root.focus-player();
+        if id == 0 { root.toggle-play-requested(); }
+        if id == 1 { root.playlist-step-requested(-1); }
+        if id == 2 { root.playlist-step-requested(1); }
+        if id == 3 { root.show-panel(1); }
+        if id == 4 { root.show-panel(2); }
+        if id == 6 { root.show-panel(3); }
+        if id == 8 { root.fullscreen-requested(!root.fullscreen); }
+        if id == 9 { root.open-dialog-requested(); }
+        if id == 10 { root.open-settings(); }
+        if id == 11 { root.film-details-requested(); }
+        if id == 13 { root.show-panel(6); }
+        root.wake();
+    }
+    function menu-pick(id: int, choice: int) {
+        root.wake();
+        // The picture can be tried out with the menu open.
+        if id == 7 { root.picture-index = choice; root.interface-changed(); return; }
+        root.menu-open = false;
+        root.focus-player();
+        if id == 5 { root.rate-requested(choice); }
+        if id == 12 {
+            if choice < 0 { root.playlist-loop-requested(); } else { root.video-plays-requested(choice); }
+        }
+    }
+    // Everything about the open film, in its own window.
+    callback film-details-requested();
+    function open-settings() { root.close-panels(); root.settings-requested(true); }
+    // How far down the lowest subtitle reaches, 0 to 1. The bar pushes it up.
+    in property <float> caption-bottom;
+    in property <float> duration-seconds;
+    in property <float> position-seconds;
+    in property <string> notice;
+    // Seconds at which this film goes on, for a moment only.
+    in-out property <float> continued-at;
+    // 1 file gone, 2 drive gone, 3 did not open, 4 broke off
+    in property <int> trouble;
+    in property <string> playlist-current-key;
+    in property <int> playlist-count;
+    in property <int> playlist-start;
+    // 0 is the one of Windows, then those of `T.languages`.
+    in-out property <int> language-index;
+    in-out property <bool> controls-hide: true;
+    // Seconds until the controls hide.
+    in-out property <int> controls-hide-after: 3;
+    in-out property <bool> escape-leaves: true;
+    in-out property <bool> reduced-motion: false;
+    in-out property <bool> transparency: true;
+    // Dark, light, or as the device has it.
+    in-out property <int> theme-index: 0;
+    in property <bool> system-light;
+    out property <bool> light: root.theme-index == 1 || (root.theme-index == 2 && root.system-light);
+    in property <[string]> sound-outputs;
+    in-out property <int> sound-output-index: 0;
+    in property <string> sound-output-status;
+    in-out property <bool> file-over: false;
+    // Files, for the list and nothing else or not, and whether they come from a folder.
+    callback files-given([string], bool, bool);
+    // Files and folders as they were dropped. What is in the folders follows with files-given.
+    callback files-dropped([string], bool);
+    callback playlist-folder-requested();
+    in property <bool> transport-enabled;
+    in-out property <string> seek-step-input;
+    in-out property <string> seek-large-input;
+    in-out property <bool> autoplay-next;
+    callback transport-set-requested(string, string, bool);
+    callback transport-reset-requested();
+    callback open-dialog-requested();
+    callback subtitle-dialog-requested();
+    // The search for subtitles at The Subtitle Database.
+    // Stands for the name of the file.
+    in-out property <string> online-title;
+    in-out property <bool> online-open;
+    in-out property <bool> online-busy;
+    in-out property <string> online-message;
+    in-out property <[OnlineSubtitleRow]> online-rows;
+    // The name of the film, and the code of a language or nothing for all.
+    callback online-search-requested(string, string);
+    callback online-chosen(int);
+    callback online-answered();
+    callback web-page-requested();
+    changed filename => { root.online-rows = []; root.online-message = ""; root.online-title = ""; }
+    callback playlist-dialog-requested();
+    callback playlist-step-requested(int);
+    callback playlist-move-requested(string, int);
+    callback fullscreen-requested(bool);
+    in-out property <bool> all-subtitles;
+    in-out property <float> all-subtitles-size: 24;
+    in-out property <color> all-subtitles-color: white;
+    in-out property <float> all-subtitles-outline: 1.5;
+    in-out property <color> all-subtitles-outline-color: black;
+    in-out property <bool> all-subtitles-box;
+    in-out property <color> all-subtitles-box-color: black;
+    // Part of the box that covers the film, in per cent, and the room around the letters.
+    in-out property <float> all-subtitles-box-cover: 100;
+    in-out property <float> all-subtitles-box-size: 2;
+    // Which subtitles of a new film are on.
+    in property <bool> subtitle-start-enabled;
+    in-out property <bool> subtitles-at-start: true;
+    in-out property <int> subtitle-language-index: 0;
+    in-out property <int> subtitle-second-index: 0;
+    callback subtitle-start-requested(bool, int, int);
+    in-out property <float> all-subtitles-height: 24;
+    // 0 recognizes it, then the order of `external_subtitles::ALPHABETS`.
+    in-out property <int> subtitle-alphabet: 0;
+    in-out property <bool> cache-tidy: true;
+    // Place in `interface::AGES`.
+    in-out property <int> cache-age: 4;
+    // In GB.
+    in property <string> cache-size;
+    callback cache-size-requested(string);
+    in property <string> cache-folder;
+    // Folders that were used before.
+    in property <[string]> cache-folders;
+    in property <bool> cache-folder-moved;
+    callback cache-folder-open-requested();
+    callback cache-folder-usual-requested();
+    callback interface-changed();
+    callback sound-output-requested(int);
+    callback sound-outputs-refresh-requested();
+
+    out property <bool> has-media: root.filename != "";
+    property <bool> panel-open: root.audio-panel-open || root.subtitle-panel-open || root.playlist-panel-open || root.speed-panel-open || root.picture-panel-open || root.loop-panel-open || root.marks-panel-open || root.update-panel-open;
+    property <bool> recently-used: true;
+    // The keyboard is on a button or a slider, which must be seen then.
+    property <bool> tabbing;
+    out property <bool> controls-visible: !root.controls-hide || root.recently-used || root.tabbing || root.menu-open || root.paused || !root.ready || root.panel-open || bar-area.has-hover || time-area.has-hover || top-area.has-hover || root.maximize-mouse > 0 || time.dragging;
+    property <length> title-height: 40px;
+    // Two docks with a gap: the time, and the controls below it.
+    property <length> time-height: 40px;
+    property <length> dock-gap: 8px;
+    property <length> bar-height: root.time-height + root.dock-gap + 56px;
+    property <length> edge: 16px;
+    // Without a film there are no controls, and the list reaches down to the edge.
+    property <length> under-playlist: root.has-media ? root.bar-height + 2 * root.edge : root.edge;
+
+    // Called before a list gets shorter: the keyboard must not go with the row.
+    public function audio-rows-end(left: int) { if root.audio-panel-open && Look.keyboard-row >= left { audio-panel.take-keyboard(); } }
+    public function subtitle-rows-end(left: int) { if root.subtitle-panel-open && Look.keyboard-row >= left { subtitle-panel.take-keyboard(); } }
+    public function focus-docked-playlist() {
+        if root.playlist-panel-open && !root.playlist-apart {
+            root.wake();
+            playlist-panel.take-keyboard();
+        }
+    }
+    out property <duration> dock-slide: Look.slide;
+    public function playlist-rows-end(left: int) { if root.playlist-panel-open && Look.keyboard-row >= left { playlist-panel.take-keyboard(); } root.playlist-rows-ending(left); }
+    public function wake() { root.recently-used = true; idle.restart(); }
+    function close-panels() {
+        root.audio-panel-open = false;
+        root.subtitle-panel-open = false;
+        root.speed-panel-open = false;
+        root.picture-panel-open = false;
+        root.marks-panel-open = false;
+        root.loop-panel-open = false;
+        root.update-panel-open = false;
+        if root.playlist-panel-open { root.playlist-panel-requested(false); }
+    }
+    // A docked list lies where the popups are, however it came there.
+    changed playlist-panel-open => {
+        if root.playlist-panel-open {
+            root.audio-panel-open = false;
+            root.subtitle-panel-open = false;
+            root.speed-panel-open = false;
+            root.picture-panel-open = false;
+            root.marks-panel-open = false;
+            root.loop-panel-open = false;
+        }
+    }
+    public function show-panel(which: int) {
+        if which != 0 { root.speed-panel-open = false; }
+        if which != 1 { root.audio-panel-open = false; }
+        if which != 2 { root.subtitle-panel-open = false; }
+        if which != 4 { root.picture-panel-open = false; }
+        if which != 5 { root.loop-panel-open = false; }
+        if which != 6 { root.marks-panel-open = false; }
+        root.update-panel-open = false;
+        if which == 6 { root.marks-panel-open = !root.marks-panel-open; }
+        if which != 3 && root.playlist-panel-open { root.playlist-panel-requested(false); }
+        if which == 0 { root.speed-panel-open = !root.speed-panel-open; }
+        if which == 1 { root.audio-panel-open = !root.audio-panel-open; }
+        if which == 2 { root.subtitle-panel-open = !root.subtitle-panel-open; }
+        if which == 4 { root.picture-panel-open = !root.picture-panel-open; }
+        if which == 5 { root.loop-panel-open = !root.loop-panel-open; }
+        if which == 3 { root.playlist-panel-requested(!(root.playlist-panel-open || root.playlist-apart)); }
+        root.wake();
+    }
+    pure function two(value: int) -> string { value < 10 ? "0" + value : "" + value }
+    pure function clock(value: float) -> string {
+        floor(value / 3600) > 0
+            ? floor(value / 3600) + ":" + root.two(mod(floor(value / 60), 60)) + ":" + root.two(mod(floor(value), 60))
+            : floor(value / 60) + ":" + root.two(mod(floor(value), 60))
+    }
+
+    Timer {
+        interval: 10s;
+        running: root.continued-at > 0 && !root.paused;
+        triggered => { root.continued-at = 0; }
+    }
+    // A changed volume or speed is shown for a moment, but not what a film brings along.
+    property <int> told;
+    property <bool> settled;
+    function tell(what: int) { if root.settled && !root.panel-open && !bar-area.has-hover && !time-area.has-hover { root.told = what; telling.restart(); } }
+    changed ready => { root.settled = false; }
+    // A button that disappears with its panel no longer takes its name back.
+    changed panel-open => { Look.tip = ""; }
+    changed master-gain => { root.tell(1); }
+    changed master-muted => { root.tell(1); }
+    changed playback-rate-index => { root.tell(2); }
+    Timer { interval: 1s; running: root.ready && !root.settled; triggered => { root.settled = true; } }
+    // What a screen reader says while the keyboard is on the film: no button there tells it.
+    property <string> news;
+    property <float> place-before;
+    changed paused => { if root.settled { root.news = root.paused ? T.player-paused : T.player-playing; } }
+    changed position-seconds => {
+        if root.settled && !time.dragging && !time.keyboard-focused && abs(root.position-seconds - root.place-before) > 2 { root.news = root.clock(root.position-seconds); }
+        root.place-before = root.position-seconds;
+    }
+    telling := Timer { interval: 1200ms; running: root.told != 0; triggered => { root.told = 0; } }
+    idle := Timer {
+        interval: max(1, root.controls-hide-after) * 1s;
+        running: root.recently-used;
+        triggered => { root.recently-used = false; }
+    }
+    look-binding := Rectangle {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        property <bool> glass: root.glass && root.transparency;
+        property <bool> still: root.reduced-motion;
+        function show-light() { Look.light = root.light; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+        property <bool> bright: root.light;
+        changed bright => { self.show-light(); }
+        changed glass => { Look.glass = self.glass; }
+        changed still => { Look.reduced-motion = self.still; }
+        init => { Look.glass = self.glass; Look.reduced-motion = self.still; self.show-light(); }
+    }
+
+    player-keys := FocusScope {
+        focus-changed-event => { root.shortcut-context-changed(); }
+        focus-lost(reason) => { if reason == FocusReason.tab-navigation { root.tabbing = true; } }
+        focus-gained(reason) => { if root.tabbing { root.tabbing = false; root.wake(); } }
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.F6 && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+                root.focus-player();
+                return EventResult.accept;
+            }
+            if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+                root.menu-x = viewport.width / 2;
+                root.menu-y = viewport.height / 4;
+                root.menu-open = true;
+                return EventResult.accept;
+            }
+            // Hidden buttons cannot take the keyboard: the first Tab shows them.
+            if (event.text == Key.Tab || event.text == Key.Backtab) && !root.controls-visible { root.wake(); return EventResult.accept; }
+            // From the picture straight into the open panel.
+            if event.text == Key.Tab && self.has-focus {
+                // Rejected, so that Tab itself goes on to the first speed.
+                if root.speed-panel-open { speed-start.focus(); return EventResult.reject; }
+                if root.picture-panel-open { picture-start.focus(); return EventResult.reject; }
+                if root.loop-panel-open { loop-start.focus(); return EventResult.reject; }
+                if root.marks-panel-open { marks-panel.take-start(); return EventResult.reject; }
+                if root.audio-panel-open { audio-panel.take-keyboard(); return EventResult.accept; }
+                if root.subtitle-panel-open { subtitle-panel.take-keyboard(); return EventResult.accept; }
+                if root.playlist-panel-open { playlist-panel.take-keyboard(); return EventResult.accept; }
+            }
+            if event.text == Key.Escape {
+                if root.shortcut-panel-open { root.focus-player(); return EventResult.accept; }
+                if root.panel-open { root.close-panels(); root.focus-player(); return EventResult.accept; }
+                if root.tabbing { root.focus-player(); return EventResult.accept; }
+                if root.fullscreen && root.escape-leaves { root.fullscreen-requested(false); return EventResult.accept; }
+            }
+            EventResult.reject
+        }
+
+    viewport := Rectangle {
+        background: root.light && !root.has-media ? Look.solid : #000;
+        clip: true;
+        fitted := Rectangle {
+            // A film that has no picture yet is shown as a whole.
+            property <int> way: root.video.height > 0 ? root.picture-index : 0;
+            property <float> ratio: self.way == 3 ? parent.width / max(1px, parent.height) : self.way == 4 ? 16 / 9 : self.way == 5 ? 4 / 3 : self.way == 6 ? 21 / 9 : root.video-ratio;
+            width: self.way == 1 ? max(parent.width, parent.height * self.ratio)
+                : self.way == 2 ? root.video.height * self.ratio * 1phx
+                : min(parent.width, parent.height * self.ratio);
+            height: self.width / self.ratio;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            Image { accessible-role: none; source: root.video; width: parent.width; height: parent.height; image-fit: fill; }
+            // Only subtitles in the lower half move, all by the same way. A picture that is cut
+            // off below keeps them, too.
+            property <length> lift: !root.has-media ? 0px
+                : max(0px, self.y + self.height * root.caption-bottom - (root.controls-visible ? viewport.height - root.bar-height - root.edge - 10px : viewport.height - (self.y < 0px ? root.edge : 0px)));
+            animate lift { duration: Look.slide; easing: ease-out-quart; }
+            for caption in root.captions: Image { accessible-role: none;
+                source: caption.bitmap;
+                x: caption.left * parent.width;
+                y: caption.top * parent.height - (caption.top > 0.5 ? fitted.lift : 0px);
+                width: caption.w * parent.width;
+                height: caption.h * parent.height;
+                image-fit: fill;
+            }
+        }
+        // Behind everything: one click plays or pauses, two switch full screen.
+        TouchArea {
+            mouse-cursor: root.controls-visible ? default : none;
+            moved => { root.wake(); }
+            changed mouse-x => { root.wake(); }
+            changed mouse-y => { root.wake(); }
+            clicked => {
+                root.focus-player();
+                if root.panel-open { root.close-panels(); }
+                // The controls are on their way to this place: the click was meant for them.
+                else if self.woken && self.pressed-y > parent.height - root.bar-height - root.edge && abs(self.pressed-x - parent.width / 2) < time-dock.width / 2 { }
+                else if root.ready { root.toggle-play-requested(); }
+            }
+            double-clicked => { root.fullscreen-requested(!root.fullscreen); }
+            property <bool> woken;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down { self.woken = root.controls-visible && root.has-media; }
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                    root.menu-x = self.mouse-x;
+                    root.menu-y = self.mouse-y;
+                    root.menu-open = true;
+                }
+            }
+            // One notch of the wheel is 60px and changes the volume by 5 %.
+            scroll-event(event) => {
+                root.master-gain = max(0, min(150, root.master-gain + event.delta-y / 60px * 5));
+                root.master-volume-requested(root.master-gain);
+                accept
+            }
+        }
+
+        if !root.has-media && !root.file-over: VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            Text { text: "\u{e8b2}"; font-family: Look.icon-font; accessible-role: none; font-size: 52px; color: Look.accent; horizontal-alignment: center; }
+            Text { text: T.player-open-or-drop; font-size: 20px; color: Look.ink; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                GlassButton { primary: true; size: 40px; icon: "\u{e8e5}"; text: T.common-open-file; clicked => { root.open-dialog-requested(); } }
+                if root.playlist-count > 0: GlassButton { size: 40px; icon: "\u{e8fd}"; text: T.common-playlist; opens: true; active: root.playlist-panel-open || root.playlist-apart; clicked => { root.show-panel(3); } }
+            }
+        }
+
+        if root.diagnostics-open: Glass {
+            x: root.edge;
+            y: root.title-height + 16px;
+            width: min(parent.width - 2 * root.edge, 620px);
+            height: details.preferred-height + 24px;
+            details := Text {
+                x: 12px;
+                y: 12px;
+                width: parent.width - 24px;
+                text: root.diagnostics + "\n" + Words.say(root.status, 0) + (root.thumbnail-status == "" ? "" : "\n" + root.thumbnail-status) + (root.transport-status == "" ? "" : "\n" + Words.say(root.transport-status, 0));
+                color: Look.soft;
+                font-family: "Cascadia Mono";
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        // ---- Above the film: what is open
+        top-bar := Glass {
+            y: root.controls-visible && !root.fullscreen ? 0px : -self.height;
+            width: parent.width;
+            height: root.title-height;
+            border-radius: 0px;
+            border-width: 0px;
+            visible: self.y > -self.height;
+            animate y { duration: Look.slide; easing: ease-out-quart; }
+            top-area := TopBar {
+                text: root.filename;
+                dragged => { if root.one-bar && !root.fullscreen { root.window-drag-requested(); } }
+                double-clicked => { if root.one-bar && !root.fullscreen { root.toggle-maximized(); } }
+                menu(x, y) => { if root.one-bar { root.window-menu-requested(x, y); } }
+                BarButton { icon: "\u{e8e5}"; icon-size: 14px; hint: T.common-open-file; keys-name: root.key-names.open; clicked => { root.open-dialog-requested(); } }
+                BarButton { icon: "\u{e713}"; icon-size: 14px; hint: T.common-settings; keys-name: root.key-names.settings; opens: true; active: root.settings-apart; clicked => { root.settings-requested(!root.settings-apart); } }
+                if root.one-bar && !root.fullscreen: BarButton { icon: "\u{e921}"; hint: T.player-minimize; clicked => { root.minimized = true; } }
+                if root.one-bar && !root.fullscreen: BarButton {
+                    icon: root.maximized ? "\u{e923}" : "\u{e922}";
+                    hint: root.maximized ? T.player-restore : T.player-maximize;
+                    told-mouse: root.maximize-mouse;
+                    property <Point> at: self.absolute-position;
+                    init => { root.maximize-at = self.at; }
+                    changed at => { root.maximize-at = self.at; }
+                    clicked => { root.toggle-maximized(); }
+                }
+                if root.one-bar: BarButton { icon: "\u{e8bb}"; hint: T.common-close; closes: true; clicked => { root.close-requested(); } }
+            }
+        }
+
+        // Full screen has no bar there, only the name of the film. Open and Settings are in the right-click menu.
+        if root.fullscreen && root.has-media: Glass {
+            x: (parent.width - self.width) / 2;
+            y: root.controls-visible ? 12px : -self.height;
+            width: min(parent.width - 2 * root.edge, name.preferred-width + 36px);
+            height: 34px;
+            border-radius: self.height / 2;
+            visible: self.y > -self.height;
+            animate y { duration: Look.slide; easing: ease-out-quart; }
+            name := Label { width: parent.width - 36px; height: 100%; text: root.filename; horizontal-alignment: center; accessible-role: text; }
+        }
+
+        // ---- Below the film: time and controls
+        time-dock := Glass {
+            x: (parent.width - self.width) / 2;
+            y: bar.y - self.height - root.dock-gap;
+            width: min(parent.width - 2 * root.edge, 1152px);
+            height: root.time-height;
+            visible: bar.visible;
+            time-area := TouchArea {
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 14px;
+                    // While dragging, the place is only known as a part of the length: rounded up a little.
+                    Label { text: root.clock(time.dragging && root.duration-seconds > 0 ? root.progress * root.duration-seconds + 0.01 : root.position-seconds); font-size: 12px; accessible-role: text; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        time := GlassSlider {
+                            minimum: 0;
+                            maximum: 1;
+                            value <=> root.progress;
+                            step: root.duration-seconds > 0 ? 5 / root.duration-seconds : 0.01;
+                            label: T.player-position;
+                            moves: true;
+                            spoken: root.clock(root.progress * root.duration-seconds + 0.01);
+                            enabled: root.ready;
+                            changed(value) => { root.seek-requested(value); root.wake(); }
+                            function ask() { if root.thumbnail-controls-enabled && root.thumbnail-hover-enabled { root.thumbnail-hover-requested(self.hover-part); } }
+                            changed hover-part => { if self.has-hover { root.wake(); self.ask(); } }
+                            // The mouse can come back to the very place where it left.
+                            changed has-hover => { if self.has-hover { self.ask(); } else { root.thumbnail-hover-cleared(); } }
+                            for mark in root.marks: Rectangle {
+                                visible: root.duration-seconds > 0 && (mark.chapter == 0 || mark.at > 0);
+                                width: mark.chapter > 0 ? 2px : 12px;
+                                height: mark.chapter > 0 ? 10px : 12px;
+                                border-radius: mark.chapter > 0 ? 1px : 0px;
+                                background: mark.chapter > 0 ? Look.ink : transparent;
+                                if mark.chapter == 0: MarkSign { paint: mark.color; icon: mark.icon; size: 12px; stroke: self.paint.to-hsv().value > 0.5 ? #000000b0 : #ffffffc0; }
+                                x: mark.at * parent.width - self.width / 2;
+                                // Marks stand above the line, where the knob does not cover them.
+                                y: mark.chapter > 0 ? (parent.height - self.height) / 2 : -4px;
+                            }
+                        }
+                    }
+                    Label { text: root.clock(root.duration-seconds); font-size: 12px; color: Look.soft; accessible-role: text; }
+                }
+            }
+        }
+        bar := Glass {
+            x: (parent.width - self.width) / 2;
+            y: root.controls-visible && root.has-media ? parent.height - self.height - root.edge : parent.height + root.bar-height;
+            // Shorter than the time above it, like a T, as long as every button has room.
+            width: max(time-dock.width * 0.66, min(time-dock.width, 732px));
+            height: root.bar-height - root.time-height - root.dock-gap;
+            visible: self.y < parent.height + root.bar-height;
+            animate y { duration: Look.slide; easing: ease-out-quart; }
+            property <bool> roomy: self.width > 710px;
+            // What the buttons on both sides of the middle may take.
+            property <length> side: (self.width - 24px - middle.preferred-width - 8px) / 2;
+            bar-area := TouchArea {
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+                    // Left: what is heard
+                    HorizontalLayout {
+                        width: 2 * bar.side - seen.width;
+                        alignment: start;
+                        spacing: 2px;
+                        VerticalLayout { alignment: center; GlassButton { icon: root.master-muted ? "\u{e74f}" : "\u{e767}"; hint: root.master-muted ? T.common-sound-on : T.common-mute; keys-name: root.key-names.mute; clicked => { root.master-mute-requested(); } } }
+                        VerticalLayout { alignment: center; master-slider := GlassSlider { width: bar.roomy ? 110px : 60px; minimum: 0; maximum: 150; mark: 100; step: 5; value <=> root.master-gain; label: T.common-volume; spoken: round(root.master-gain) + " %"; changed(value) => { root.master-volume-requested(value); } } }
+                        if bar.roomy: Label { width: 46px; text: round(root.master-gain) + " %"; font-size: 12px; color: Look.soft; horizontal-alignment: center; }
+                        VerticalLayout { alignment: center; audio-button := GlassButton { icon: "\u{e9e9}"; hint: T.common-audio-tracks; keys-name: root.key-names.audio; opens: true; active: root.audio-panel-open; clicked => { root.show-panel(1); } } }
+                    }
+                    middle := HorizontalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        VerticalLayout { alignment: center; GlassButton { icon: "\u{e71a}"; hint: T.common-stop; keys-name: root.key-names.stop; clicked => { root.close-panels(); root.stop-requested(); } } }
+                        VerticalLayout { alignment: center; GlassButton { icon: "\u{e892}"; hint: T.common-previous-playlist; keys-name: root.key-names.previous; enabled: root.playlist-controls-enabled && root.playlist-count > 1; clicked => { root.playlist-step-requested(-1); } } }
+                        VerticalLayout { alignment: center; GlassButton { primary: true; size: 40px; icon-size: 18px; icon: root.paused ? "\u{e768}" : "\u{e769}"; hint: root.paused ? T.common-play : T.common-pause; keys-name: root.key-names.play; enabled: root.ready; clicked => { root.toggle-play-requested(); } } }
+                        VerticalLayout { alignment: center; GlassButton { icon: "\u{e893}"; hint: T.common-next-playlist; keys-name: root.key-names.next; enabled: root.playlist-controls-enabled && root.playlist-count > 1; clicked => { root.playlist-step-requested(1); } } }
+                        VerticalLayout { alignment: center; loop-button := GlassButton { icon: "\u{e8ee}"; hint: root.video-loop-name; keys-name: root.key-names.video-loop; opens: true; opened: root.loop-panel-open; active: root.loop-panel-open || root.video-plays != 1; badge: root.video-plays == 0 ? "∞" : root.video-plays > 1 ? root.video-plays-left : ""; clicked => { root.show-panel(5); } } }
+                    }
+                    // Right: the first ones open above themselves
+                    seen := HorizontalLayout {
+                        width: max(bar.side, self.preferred-width);
+                        alignment: end;
+                        spacing: 2px;
+                        VerticalLayout { alignment: center; marks-button := GlassButton { icon: "\u{e7c1}"; hint: T.common-chapters-and-marks; opens: true; active: root.marks-panel-open; enabled: root.ready; clicked => { root.show-panel(6); } } }
+                        VerticalLayout { alignment: center; speed-button := GlassButton { text: root.rate-name(root.playback-rate-index); hint: T.common-speed; opens: true; opened: root.speed-panel-open; active: root.speed-panel-open || root.playback-rate-index != 4; enabled: root.ready && root.shared-controls-enabled; clicked => { root.show-panel(0); } } }
+                        VerticalLayout { alignment: center; subtitle-button := GlassButton { icon: "\u{e7f0}"; hint: T.common-subtitles; keys-name: root.key-names.subtitles; opens: true; active: root.subtitle-panel-open; enabled: root.ready && root.shared-controls-enabled; clicked => { root.show-panel(2); } } }
+                        VerticalLayout { alignment: center; picture-button := GlassButton { icon: "\u{e9a6}"; hint: T.common-picture; opens: true; opened: root.picture-panel-open; active: root.picture-panel-open || root.picture-index != 0; clicked => { root.show-panel(4); } } }
+                        VerticalLayout { alignment: center; GlassButton { icon: "\u{e8fd}"; hint: T.common-playlist; badge: root.playlist-loop ? "\u{e8ee}" : ""; badge-font: Look.icon-font; opens: true; active: root.playlist-panel-open || root.playlist-apart; clicked => { root.show-panel(3); } } }
+                        VerticalLayout { alignment: center; GlassButton { icon: root.fullscreen ? "\u{e73f}" : "\u{e740}"; hint: root.fullscreen ? T.common-leave-full-screen : T.common-full-screen; keys-name: root.key-names.fullscreen; clicked => { root.fullscreen-requested(!root.fullscreen); } } }
+                    }
+                }
+            }
+        }
+        // Time and picture of the place under the mouse
+        if root.has-media && root.ready && time.has-hover && root.controls-visible: peek := Glass {
+            property <bool> pictured: root.thumbnail-hover-visible;
+            property <string> name: root.marks.length > 0 ? root.mark-name(time.hover-part) : "";
+            property <length> more: self.name == "" ? 0px : 20px;
+            width: self.pictured ? 188px : self.name != "" ? min(260px, max(76px, named.preferred-width + 24px)) : 76px;
+            height: (self.pictured ? 134px : 30px) + self.more;
+            x: max(root.edge, min(parent.width - self.width - root.edge, time.absolute-position.x - viewport.absolute-position.x + time.hover-part * time.width - self.width / 2));
+            y: time-dock.y - self.height - 8px;
+            if peek.pictured: Image { accessible-role: none; x: 6px; y: 6px; width: 176px; height: 99px; source: root.thumbnail-hover-image; image-fit: contain; }
+            named := Label { x: 8px; y: parent.height - 27px - peek.more; width: parent.width - 16px; height: peek.more; visible: peek.name != ""; font-size: 12px; font-weight: 600; text: peek.name; horizontal-alignment: center; overflow: elide; }
+            Label { x: 0px; y: parent.height - 27px; width: parent.width; height: 24px; font-size: 12px; text: root.clock(time.hover-part * root.duration-seconds); horizontal-alignment: center; }
+        }
+
+        // ---- What needs attention, below an open panel
+        if root.continued-at > 0 && root.notice == "" && !root.can-recover: Glass {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: min(parent.width - 2 * root.edge, continued.preferred-width);
+            height: 44px;
+            continued := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 6px;
+                spacing: 12px;
+                Label { accessible-live-region: AccessibleLiveness.polite; text: T.notices-continues-at(root.clock(root.continued-at)); accessible-role: text; }
+                VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.notices-start-again; clicked => { root.continued-at = 0; root.seek-requested(0); } } }
+            }
+        }
+        if root.notice != "" || root.can-recover: Glass {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: min(parent.width - 2 * root.edge, message.preferred-width);
+            height: 44px;
+            message := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 6px;
+                spacing: 12px;
+                Label { accessible-live-region: AccessibleLiveness.assertive; text: root.can-recover ? T.notices-sound-output-lost : root.trouble == 1 ? T.notices-file-gone : root.trouble == 2 ? T.notices-drive-gone : root.trouble == 3 ? T.notices-cannot-play : root.trouble == 4 ? T.notices-video-broke-off : Words.say(root.notice, T.language); accessible-role: text; }
+                if root.can-recover || root.trouble != 0: VerticalLayout { alignment: center; GlassButton { primary: true; size: 32px; text: T.common-try-again; clicked => { if root.can-recover { root.recover-requested(); } else { root.open-requested(); } } } }
+            }
+        }
+        if root.cannot-save && root.controls-visible && root.continued-at <= 0 && root.notice == "" && !root.can-recover: Glass {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: min(parent.width - 2 * root.edge, unsaved.preferred-width);
+            height: 44px;
+            unsaved := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Label { accessible-live-region: AccessibleLiveness.polite; text: T.notices-nothing-saved; overflow: elide; accessible-role: text; }
+            }
+        }
+        if root.update-strip && root.update-state != 0 && root.update-state != 2 && !root.update-panel-open && root.controls-visible && root.continued-at <= 0 && root.notice == "" && !root.can-recover && !root.cannot-save: Glass {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: min(parent.width - 2 * root.edge, update-text.preferred-width);
+            height: 44px;
+            update-text := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 6px;
+                spacing: 6px;
+                Label { accessible-live-region: AccessibleLiveness.polite; text: root.update-state == 3 ? T.update-update-ready : T.update-tibro-is-here(root.update-version); accessible-role: text; }
+                VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.common-show; clicked => { root.update-strip = false; root.update-panel-open = true; } } }
+                VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.update-later; clicked => { root.update-strip = false; } } }
+            }
+        }
+        // ---- Panels
+        property <length> popup-bottom: self.height - root.edge - root.bar-height - 10px;
+        speed := Popup {
+            open: root.speed-panel-open;
+            title: T.common-speed;
+            wide: 216px;
+            above: speed-button.absolute-position.x - viewport.absolute-position.x + speed-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.speed-panel-open = false; root.focus-player(); }
+            Rectangle {
+                height: 120px;
+                speed-start := FocusScope { focus-on-click: false; }
+                for name[index] in ["0.1×", "0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"]: GlassButton {
+                    x: mod(index, 3) * 64px;
+                    y: floor(index / 3) * 42px;
+                    width: 60px;
+                    text: name;
+                    primary: root.playback-rate-index == index; picks: true;
+                    enabled: root.ready && root.shared-controls-enabled && root.speed-panel-open;
+                    clicked => { root.rate-requested(index); root.wake(); }
+                }
+            }
+        }
+        Popup {
+            open: root.picture-panel-open;
+            title: T.common-picture;
+            wide: 216px;
+            above: picture-button.absolute-position.x - viewport.absolute-position.x + picture-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.picture-panel-open = false; root.focus-player(); }
+            VerticalLayout {
+                spacing: 2px;
+                picture-start := FocusScope { height: 0px; focus-on-click: false; }
+                for name[index] in root.picture-names: GlassButton {
+                    text: name;
+                    leading: true;
+                    active: root.picture-index == index; picks: true;
+                    enabled: root.picture-panel-open;
+                    clicked => { root.picture-index = index; root.interface-changed(); root.wake(); }
+                }
+            }
+        }
+        Popup {
+            open: root.loop-panel-open;
+            title: T.loop-title;
+            wide: 272px;
+            above: loop-button.absolute-position.x - viewport.absolute-position.x + loop-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.loop-panel-open = false; root.focus-player(); }
+            VerticalLayout {
+                spacing: 2px;
+                loop-start := FocusScope { height: 0px; focus-on-click: false; }
+                for entry in [
+                    { plays: 1, text: T.common-off },
+                    { plays: 2, text: T.loop-times(2) },
+                    { plays: 3, text: T.loop-times(3) },
+                    { plays: 0, text: T.common-forever },
+                ]: GlassButton {
+                    text: entry.text;
+                    leading: true;
+                    active: root.video-plays == entry.plays; picks: true;
+                    enabled: root.loop-panel-open;
+                    clicked => { root.video-plays-requested(entry.plays); root.wake(); }
+                }
+            }
+            // Counts at once, without Return: nothing waits that a click would have to stop.
+            plays := TextField {
+                property <int> all: root.video-plays;
+                function show() { self.text = self.all > 1 ? self.all : ""; }
+                changed all => { self.show(); }
+                placeholder-text: T.loop-number-of-times;
+                suffix: "×";
+                enabled: root.loop-panel-open;
+                edited(text) => { if text.is-float() && text.to-float() >= 2 { root.video-plays-requested(min(999, floor(text.to-float()))); } root.wake(); }
+                stepped(by) => { root.video-plays-requested(max(2, min(999, self.all + by))); }
+                accepted => { self.show(); }
+                changed has-focus => { if !self.has-focus { self.show(); } }
+            }
+            Note {
+                text: root.video-plays == 1 ? T.loop-plays-once
+                    : root.video-plays == 0 ? T.loop-plays-forever
+                    : T.loop-plays-in-all(root.video-plays, root.video-plays-left);
+            }
+        }
+        marks-panel := Popup {
+            open: root.marks-panel-open;
+            title: T.common-chapters-and-marks;
+            action: T.marks-set-mark-here;
+            action-icon: "\u{e710}";
+            action-keys: root.key-names.mark;
+            action-enabled: root.ready;
+            action-clicked => { root.mark-add-requested(); root.wake(); }
+            wide: 440px;
+            above: marks-button.absolute-position.x - viewport.absolute-position.x + marks-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.marks-panel-open = false; root.mark-editing = -1; root.focus-player(); }
+            if root.chapters-edited: Buttons { GlassButton { text: T.marks-as-in-file; filled: true; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.chapters-restore-requested(); } } }
+            if root.marks.length == 0: Note { text: T.marks-no-chapters; }
+            for mark[index] in root.marks: entry := VerticalLayout {
+                accessible-role: groupbox;
+                accessible-label: mark.time + " " + entry.shown;
+                property <bool> open: root.mark-editing == index;
+                property <string> shown: mark.name != "" ? mark.name : mark.chapter > 0 ? T.marks-chapter-number(mark.chapter) : T.marks-mark;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout { alignment: center;
+                        if mark.chapter > 0: Rectangle { width: 14px; height: 3px; border-radius: 1.5px; background: Look.ink; }
+                        if mark.chapter == 0: MarkSign { paint: mark.color; icon: mark.icon; }
+                    }
+                    GlassButton { list-row: index; horizontal-stretch: 1; leading: true; text: (T.rtl ? "\u{200f}" : "\u{200e}") + mark.time + "   " + entry.shown; picks: true; active: root.mark-now == index; enabled: root.ready && root.marks-panel-open; clicked => { root.mark-seek-requested(index); root.wake(); } }
+                    GlassButton { list-row: index; icon: "\u{e70f}"; hint: T.marks-change; opens: true; active: entry.open; enabled: root.marks-panel-open; clicked => { root.mark-editing = entry.open ? -1 : index; } }
+                    GlassButton { list-row: index; icon: "\u{e74d}"; hint: T.common-delete; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.mark-delete-requested(index); } }
+                }
+                if entry.open: Card {
+                    Segments {
+                        names: [T.marks-mark, T.marks-chapter];
+                        chosen: mark.chapter > 0 ? 1 : 0;
+                        picked(kind) => { root.mark-kind-requested(index, kind == 1); root.wake(); }
+                    }
+                    TextField {
+                        init => { self.text = mark.name; self.focus(); }
+                        placeholder-text: T.marks-name;
+                        edited(text) => { root.mark-name-requested(index, text); root.wake(); }
+                        accepted => { root.mark-editing = -1; root.focus-player(); }
+                    }
+                    if mark.chapter == 0: MarkIcons { icons: root.mark-icons; chosen: mark.icon; paint: mark.color; picked(icon) => { root.mark-icon-requested(index, icon); root.wake(); } }
+                    if mark.chapter == 0: Rectangle { height: 1px; background: Look.line; }
+                    if mark.chapter == 0: MarkColors { colors: root.mark-colors; icon: mark.icon; chosen: mark.color; picked(place, color) => { root.mark-color-requested(index, color); root.wake(); } }
+                    GlassButton { icon: "\u{e707}"; icon-size: 14px; text: T.marks-move-here; filled: true; enabled: root.ready; clicked => { root.mark-editing = -1; root.mark-move-requested(index); } }
+                }
+            }
+        }
+        Popup {
+            open: root.update-panel-open;
+            title: root.update-state == 3 ? T.update-update-ready : T.update-tibro-is-here(root.update-version);
+            wide: 460px;
+            above: viewport.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.update-panel-open = false; root.focus-player(); }
+            if root.update-state == 3: Note { text: T.update-ready-hint; }
+            if root.update-state == 1 || root.update-state == 2: Note { text: T.update-new-since; }
+            if root.update-state == 1 || root.update-state == 2: VerticalLayout {
+                spacing: 10px;
+                for change in root.update-changes: Card {
+                    HorizontalLayout {
+                        Label { text: T.common-version-number(change.version); font-weight: 600; horizontal-stretch: 1; }
+                        Label { text: change.date; font-size: 12px; color: Look.soft; }
+                    }
+                    Label { text: change.text; wrap: word-wrap; font-size: 13px; }
+                }
+            }
+            if root.update-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.update-message, T.language); }
+            if root.update-state == 2: Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Look.edge;
+                Rectangle { x: 0; width: parent.width * root.update-part; border-radius: 2px; background: Look.accent; }
+            }
+            Buttons {
+                if root.update-state == 1: GlassButton { primary: true; text: T.update-update; enabled: root.update-panel-open; clicked => { root.update-fetch-requested(); } }
+                if root.update-state == 3: GlassButton { primary: true; text: T.update-restart-now; enabled: root.update-panel-open; clicked => { root.update-restart-requested(); } }
+                GlassButton { text: root.update-state == 2 ? T.common-hide : T.update-later; enabled: root.update-panel-open; clicked => { root.update-panel-open = false; root.focus-player(); } }
+            }
+        }
+        audio-panel := Popup {
+            open: root.audio-panel-open;
+            title: T.common-audio-tracks;
+            wide: 520px;
+            above: audio-button.absolute-position.x - viewport.absolute-position.x + audio-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.audio-panel-open = false; root.focus-player(); }
+            HorizontalLayout {
+                spacing: 6px;
+                GlassButton { text: T.common-all-on; enabled: root.ready; clicked => { root.audio-all-requested(); } }
+                GlassButton { text: T.common-all-off; enabled: root.ready; clicked => { root.audio-none-requested(); } }
+                GlassButton { text: T.audio-choose-automatically; enabled: root.ready && root.shared-controls-enabled; clicked => { root.audio-policy-reset-override-requested(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.audio-tracks.length == 0: Note { text: T.audio-no-sound; }
+            for track[index] in root.audio-tracks: Card {
+                accessible-role: groupbox;
+                accessible-label: name;
+                accessible-description: track.detail;
+                property <string> name: track.label != "" ? track.label : T.audio-track-number(index + 1);
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout { alignment: center; GlassButton { list-row: index; icon: track.muted ? "\u{e74f}" : "\u{e767}"; hint: track.muted ? T.common-sound-on : T.common-mute; clicked => { root.audio-mute-requested(index); } } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Label { text: name; color: track.enabled ? Look.ink : Look.soft; }
+                        if track.detail != "": Label { text: track.detail; font-size: 11px; color: Look.soft; }
+                    }
+                    VerticalLayout { alignment: center; GlassSlider { width: 130px; list-row: index; minimum: 0; maximum: 150; mark: 100; step: 5; value <=> track.gain; label: T.common-volume; spoken: round(track.gain) + " %"; changed(value) => { root.audio-volume-requested(index, value); } } }
+                    Label { width: 42px; text: round(track.gain) + " %"; font-size: 12px; color: Look.soft; horizontal-alignment: right; }
+                    VerticalLayout { alignment: center; GlassButton { list-row: index; text: T.common-only; hint: T.common-turn-others-off; clicked => { root.audio-solo-requested(index); } } }
+                    GlassSwitch { list-row: index; label: name; checked <=> track.enabled; toggled => { root.audio-enable-requested(index); } }
+                }
+            }
+            if root.processing-prompt-open || root.processing-can-prepare || root.processing-retry-enabled: Card {
+                Label { text: T.audio-prepare-sound-advance; font-weight: 600; }
+                Note { text: Words.say(root.processing-status, T.language); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.processing-prompt-open: GlassButton { primary: true; text: T.audio-once; clicked => { root.processing-answer-requested(true, false); } }
+                    if root.processing-prompt-open: GlassButton { text: T.audio-always-until-closing; clicked => { root.processing-answer-requested(true, true); } }
+                    if root.processing-prompt-open: GlassButton { text: T.audio-no; clicked => { root.processing-answer-requested(false, false); } }
+                    if !root.processing-prompt-open && root.processing-can-prepare: GlassButton { text: T.common-prepare; clicked => { root.processing-prepare-requested(); } }
+                    if root.processing-retry-enabled: GlassButton { text: T.common-try-again; clicked => { root.processing-retry-requested(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        subtitle-panel := Popup {
+            open: root.subtitle-panel-open;
+            title: T.common-subtitles;
+            above: subtitle-button.absolute-position.x - viewport.absolute-position.x + subtitle-button.width / 2;
+            bottom: viewport.popup-bottom;
+            closed => { root.subtitle-panel-open = false; root.focus-player(); }
+            HorizontalLayout {
+                spacing: 6px;
+                GlassButton { icon: "\u{e710}"; text: T.subtitles-add-file; clicked => { root.subtitle-dialog-requested(); } }
+                GlassButton { icon: "\u{e721}"; text: T.subtitles-search-online; opens: true; active: root.online-open; clicked => { root.online-open = !root.online-open; } }
+                GlassButton { text: T.common-all-on; hint: T.subtitles-at-most-four; clicked => { root.subtitle-all-requested(); } }
+                GlassButton { text: T.common-all-off; clicked => { root.subtitle-none-requested(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.online-open: Card {
+                TextField { text <=> root.online-title; placeholder-text: T.subtitles-film-name; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    online-language := Choice { label: T.common-language; horizontal-stretch: 1; model: root.language-names; current-index: root.subtitle-language-index; }
+                    GlassButton { text: T.common-search; enabled: !root.online-busy && root.ready; clicked => { root.online-search-requested(root.online-title, root.language-codes[online-language.current-index]); } }
+                }
+                if root.online-busy: Note { accessible-live-region: AccessibleLiveness.polite; text: T.common-one-moment; }
+                if root.online-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.online-message, T.language); }
+                for row[index] in root.online-rows: HorizontalLayout {
+                    accessible-role: groupbox;
+                    accessible-label: row.name;
+                    spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Label { text: row.name; }
+                        Label { text: row.detail; font-size: 12px; color: Look.soft; }
+                    }
+                    VerticalLayout { alignment: center; GlassButton { icon: "\u{e896}"; hint: T.subtitles-add-these-subtitles; enabled: !root.online-busy; clicked => { root.online-chosen(index); } } }
+                }
+                Buttons {
+                    GlassButton { text: T.subtitles-from-the-subtitle-database; clicked => { root.web-page-requested(); } }
+                }
+            }
+            if root.subtitle-layers.length == 0: Note { text: T.subtitles-none-yet; }
+            for layer[index] in root.subtitle-layers: Card {
+                accessible-role: groupbox;
+                accessible-label: layer.label != "" ? layer.label : T.subtitles-subtitle-number(index + 1);
+                property <bool> open: root.adjusting && root.subtitle-track-index == index + 1;
+                chosen: self.open;
+                GlassSwitch { list-row: index; text: layer.label != "" ? layer.label : T.subtitles-subtitle-number(index + 1); detail: layer.detail; checked <=> layer.enabled; toggled => { root.subtitle-layer-enable-requested(index); } }
+                HorizontalLayout {
+                    spacing: 4px;
+                    GlassButton {
+                        list-row: index;
+                        text: T.subtitles-adjust;
+                        opens: true;
+                        active: root.adjusting && root.subtitle-track-index == index + 1;
+                        clicked => { if self.active { root.adjusting = false; } else { root.adjusting = true; root.subtitle-track-requested(index + 1); } }
+                    }
+                    GlassButton { list-row: index; text: T.common-only; hint: T.common-turn-others-off; clicked => { root.subtitle-layer-solo-requested(index); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    GlassButton { list-row: index; icon: "\u{e72c}"; hint: T.subtitles-load-again; clicked => { root.subtitle-layer-retry-requested(index); } }
+                    if layer.removable: GlassButton { list-row: index; icon: "\u{e74d}"; hint: T.common-remove; clicked => { root.subtitle-layer-remove-requested(index); } }
+                }
+                if layer.status != "": Note { text: Words.say(layer.status, T.language); }
+                if root.adjusting && root.subtitle-track-index == index + 1: VerticalLayout {
+                    spacing: 6px;
+                    Rectangle { height: 1px; background: Look.line; }
+                    HorizontalLayout {
+                        Label { text: T.subtitles-look-timing; horizontal-stretch: 1; }
+                        Label { text: root.subtitle-offset-label; color: Look.accent; }
+                    }
+                    GlassSlider { minimum: -60000; maximum: 60000; step: 100; value <=> root.subtitle-offset; label: T.subtitles-look-timing; spoken: root.subtitle-offset-label; changed(value) => { root.subtitle-offset-requested(value); } }
+                    Buttons {
+                        GlassButton { text: "−0.1 s"; hint: T.subtitles-look-earlier; clicked => { root.subtitle-offset-step(-100); } }
+                        GlassButton { text: "+0.1 s"; hint: T.subtitles-look-later; clicked => { root.subtitle-offset-step(100); } }
+                        GlassButton { text: T.subtitles-look-reset; hint: T.subtitles-look-reset-timing; clicked => { root.subtitle-timing-reset(); } }
+                    }
+                    Field { text: T.common-font; Choice { label: T.common-font; width: 180px; model: root.font-names; current-index <=> root.subtitle-font; selected(value) => { root.subtitle-font-requested(self.current-index); } } }
+                    Field { text: T.common-size; Measure { slide: 110px; minimum: 12; maximum: 72; step: 1; value <=> root.subtitle-size; label: T.common-size; changed(value) => { root.subtitle-size-requested(value); } } }
+                    Field { text: T.common-colour; Choice { label: T.common-colour; width: 180px; model: root.color-names; current-index <=> root.subtitle-color; selected(value) => { root.subtitle-color-requested(self.current-index); } } }
+                    Field { text: T.common-outline; Measure { slide: 110px; minimum: 0; maximum: 6; step: 0.5; value <=> root.subtitle-outline; label: T.common-outline; changed(value) => { root.subtitle-outline-requested(value); } } }
+                    Field { text: T.common-colour-outline; Choice { label: T.common-colour-outline; width: 180px; model: root.color-names; current-index <=> root.subtitle-outline-color; selected(value) => { root.subtitle-outline-color-requested(self.current-index); } } }
+                    Field { text: T.common-box-behind-text; Choice { label: T.common-box-behind-text; width: 180px; model: [T.subtitles-look-none, T.colors-black, T.subtitles-look-half-see-through, T.colors-white]; current-index <=> root.subtitle-box; selected(value) => { root.subtitle-box-requested(self.current-index); } } }
+                    Field { text: T.subtitles-look-place; Choice { label: T.subtitles-look-place; width: 180px; model: [T.subtitles-look-as-in-file, T.subtitles-look-bottom, T.subtitles-look-middle, T.subtitles-look-top, T.subtitles-look-bottom-left, T.subtitles-look-bottom-right, T.subtitles-look-top-left, T.subtitles-look-top-right]; current-index <=> root.subtitle-place; selected(value) => { root.subtitle-place-requested(self.current-index); } } }
+                    Field { text: T.subtitles-look-distance-from-edge; Measure { slide: 110px; minimum: 0; maximum: 300; step: 2; value <=> root.subtitle-height; label: T.subtitles-look-distance-from-edge; changed(value) => { root.subtitle-height-requested(value); } } }
+                    Field { text: T.subtitles-look-distance-from-sides; Measure { slide: 110px; minimum: 0; maximum: 300; step: 2; value <=> root.subtitle-sides; label: T.subtitles-look-distance-from-sides; changed(value) => { root.subtitle-sides-requested(value); } } }
+                    Buttons { GlassButton { text: T.subtitles-look-reset-the-look; clicked => { root.subtitle-style-reset(); } } }
+                }
+            }
+            if root.diagnostics-open || root.subtitle-layers.length == 0: Note { text: Words.say(root.subtitle-status, T.language); }
+        }
+        playlist-panel := SidePanel {
+            open: root.playlist-panel-open;
+            title: T.common-playlist;
+            space-below: root.under-playlist;
+            closed => { root.playlist-panel-requested(false); root.focus-player(); }
+            pulled(x, y, grip-x, grip-y) => { root.playlist-pulled(x, y, grip-x, grip-y); }
+            PlaylistBody {
+                rows: root.playlist-rows;
+                enabled: root.playlist-controls-enabled;
+                current: root.playlist-current-key;
+                count: root.playlist-count;
+                first: root.playlist-start;
+                add => { root.playlist-dialog-requested(); }
+                add-folder => { root.playlist-folder-requested(); }
+                sort(direction) => { root.playlist-sort-requested(direction); }
+                clear => { root.playlist-clear-requested(); }
+                loops: root.playlist-loop;
+                loop-keys: root.key-names.playlist-loop;
+                loop-toggled => { root.playlist-loop-requested(); }
+                select(key) => { root.playlist-select-requested(key); }
+                move(key, step) => { root.playlist-move-requested(key, step); }
+                remove(key) => { root.playlist-remove-requested(key); }
+                details(key) => { root.playlist-details-requested(key); }
+                page(start) => { root.playlist-window-requested(start); }
+                take-apart => { root.playlist-apart-requested(true); }
+            }
+            if root.diagnostics-open: Note { text: Words.say(root.playlist-status, T.language); }
+        }
+
+        if root.told != 0: Glass {
+            x: (parent.width - self.width) / 2;
+            y: root.notice != "" || root.can-recover || root.continued-at > 0 ? 108px : 56px;
+            width: message-now.preferred-width;
+            height: 44px;
+            message-now := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                if root.told == 1: Text { text: root.master-muted ? "\u{e74f}" : "\u{e767}"; font-family: Look.icon-font; accessible-role: none; font-size: 18px; color: Look.ink; vertical-alignment: center; }
+                Label { accessible-live-region: root.told == 1 && master-slider.keyboard-focused ? AccessibleLiveness.off : AccessibleLiveness.polite; font-size: 18px; text: root.told == 4 ? (root.playlist-loop ? T.loop-playlist-is-on : T.loop-playlist-is-off) : root.told == 3 ? root.video-loop-name : root.told == 2 ? root.rate-name(root.playback-rate-index) : root.master-muted ? T.common-mute : round(root.master-gain) + " %"; }
+            }
+        }
+        if root.menu-open: Menu {
+            at-x: root.menu-x;
+            at-y: root.menu-y;
+            entries: [
+                { id: 0, icon: root.paused ? "\u{e768}" : "\u{e769}", text: root.paused ? T.common-play : T.common-pause, keys: root.key-names.play, enabled: root.ready },
+                { id: 1, icon: "\u{e892}", text: T.common-previous-playlist, keys: root.key-names.previous, enabled: root.playlist-controls-enabled && root.playlist-count > 1 },
+                { id: 2, icon: "\u{e893}", text: T.common-next-playlist, keys: root.key-names.next, enabled: root.playlist-controls-enabled && root.playlist-count > 1 },
+                { id: 3, icon: "\u{e9e9}", text: T.common-audio-tracks, keys: root.key-names.audio, enabled: root.has-media, line: true },
+                { id: 4, icon: "\u{e7f0}", text: T.common-subtitles, keys: root.key-names.subtitles, enabled: root.ready && root.shared-controls-enabled },
+                { id: 5, icon: "\u{ec4a}", text: T.common-speed, keys: root.rate-name(root.playback-rate-index), enabled: root.ready && root.shared-controls-enabled, choices: [{ id: 0, text: root.rate-name(0), chosen: root.playback-rate-index == 0 }, { id: 1, text: root.rate-name(1), chosen: root.playback-rate-index == 1 }, { id: 2, text: root.rate-name(2), chosen: root.playback-rate-index == 2 }, { id: 3, text: root.rate-name(3), chosen: root.playback-rate-index == 3 }, { id: 4, text: root.rate-name(4), chosen: root.playback-rate-index == 4 }, { id: 5, text: root.rate-name(5), chosen: root.playback-rate-index == 5 }, { id: 6, text: root.rate-name(6), chosen: root.playback-rate-index == 6 }, { id: 7, text: root.rate-name(7), chosen: root.playback-rate-index == 7 }, { id: 8, text: root.rate-name(8), chosen: root.playback-rate-index == 8 }] },
+                { id: 12, icon: "\u{e8ee}", text: T.menu-loop, keys: root.video-plays == 0 ? "∞" : root.video-plays > 1 ? root.video-plays + "×" : "", enabled: true, choices: [
+                    { id: 1, text: T.common-off, chosen: root.video-plays == 1 },
+                    { id: 2, text: T.loop-times(2), chosen: root.video-plays == 2 },
+                    { id: 3, text: T.loop-times(3), chosen: root.video-plays == 3 },
+                    { id: 0, text: T.common-forever, chosen: root.video-plays == 0 },
+                    { id: -1, text: T.menu-loop-the-playlist, chosen: root.playlist-loop, line: true },
+                ] },
+                { id: 13, icon: "\u{e7c1}", text: T.common-chapters-and-marks, enabled: root.ready },
+                { id: 6, icon: "\u{e8fd}", text: T.common-playlist, enabled: true },
+                { id: 7, icon: "\u{e9a6}", text: T.common-picture, keys: root.picture-names[root.picture-index], enabled: true, line: true, choices: [{ id: 0, text: root.picture-names[0], chosen: root.picture-index == 0 }, { id: 1, text: root.picture-names[1], chosen: root.picture-index == 1 }, { id: 2, text: root.picture-names[2], chosen: root.picture-index == 2 }, { id: 3, text: root.picture-names[3], chosen: root.picture-index == 3 }, { id: 4, text: root.picture-names[4], chosen: root.picture-index == 4 }, { id: 5, text: root.picture-names[5], chosen: root.picture-index == 5 }, { id: 6, text: root.picture-names[6], chosen: root.picture-index == 6 }] },
+                { id: 8, icon: root.fullscreen ? "\u{e73f}" : "\u{e740}", text: root.fullscreen ? T.common-leave-full-screen : T.common-full-screen, keys: root.key-names.fullscreen, enabled: true },
+                { id: 9, icon: "\u{e8e5}", text: T.common-open-file, keys: root.key-names.open, enabled: true, line: true },
+                { id: 11, icon: "\u{e946}", text: T.common-details, enabled: root.ready },
+                { id: 10, icon: "\u{e713}", text: T.common-settings, keys: root.key-names.settings, enabled: true },
+            ];
+            chosen(id) => { root.menu-do(id); }
+            picked(id, choice) => { root.menu-pick(id, choice); }
+            closed => { root.menu-open = false; root.focus-player(); }
+        }
+        // Where the list lands when it is let go here. The place shows as soon as it is moved.
+        Rectangle {
+            property <bool> on: root.playlist-dock-preview;
+            visible: self.opacity > 0;
+            opacity: self.on ? 1 : root.playlist-dock-hint ? 0.75 : 0;
+            animate opacity { duration: Look.quick; }
+            Rectangle { background: #00000060; opacity: parent.on ? 1 : 0; animate opacity { duration: Look.quick; } }
+            Glass {
+                width: min(parent.width - 32px, 400px);
+                height: max(120px, parent.height - 56px - root.under-playlist);
+                x: parent.width - self.width - 16px;
+                y: 52px;
+                border-width: parent.on ? 3px : 1px;
+                border-color: Look.accent;
+                Landing { icon: "\u{e90d}"; text: root.playlist-dock-preview ? T.drop-let-go-to-dock : T.drop-drag-playlist-here; }
+            }
+        }
+        if root.file-over: Rectangle {
+            background: #00000080;
+            Glass {
+                property <bool> to-list: root.playlist-panel-open;
+                width: self.to-list ? min(parent.width - 32px, 400px) : min(parent.width - 32px, 340px);
+                height: self.to-list ? max(120px, parent.height - 56px - root.under-playlist) : 180px;
+                x: self.to-list ? parent.width - self.width - 16px : (parent.width - self.width) / 2;
+                y: self.to-list ? 52px : (parent.height - self.height) / 2;
+                border-width: 2px;
+                border-color: Look.accent;
+                Landing { icon: parent.to-list ? "\u{e710}" : "\u{e768}"; text: parent.to-list ? T.drop-to-add : T.drop-to-open; }
+            }
+        }
+        // Never seen, only read.
+        if root.news != "": Text { width: 1px; height: 1px; opacity: 0; text: root.news; accessible-live-region: AccessibleLiveness.polite; }
+        Tip { }
+    }
+    }
+    pure function rate-name(index: int) -> string {
+        ["0.1×", "0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"][index]
+    }
+}

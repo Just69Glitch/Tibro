@@ -1,0 +1,7 @@
+{
+  "default": "en",
+  "locales": {
+    "ar": { "label": "العربية", "dir": "rtl" },
+    "en": { "label": "English", "dir": "ltr" }
+  }
+}

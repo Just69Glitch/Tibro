@@ -1,0 +1,67 @@
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Look, GlassButton, Label, Silent, Note, Head, Tip, TopBar, BarButton } from "glass.slint";
+import { T } from "texts.slint";
+
+// A heading, or a name and what stands beside it.
+export struct FilmFact { head: string, name: string, value: string }
+
+export component FilmWindow inherits Window {
+    icon: Look.logo;
+    in property <[FilmFact]> facts;
+    // The same as text, for the clipboard.
+    in property <string> all;
+    in property <bool> light;
+    callback dismiss();
+    callback drag();
+    title: T.common-details;
+    no-frame: true;
+    resize-border-width: 6px;
+    preferred-width: 560px;
+    preferred-height: 720px;
+    min-width: 400px;
+    min-height: 300px;
+    background: Look.solid;
+    default-font-family: "Segoe UI Variable";
+    forward-focus: first-key;
+    function show-light() { Look.light = root.light; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed light => { root.show-light(); }
+    init => { root.show-light(); }
+    copier := TextInput { accessible-role: none; visible: false; width: 0px; height: 0px; text: root.all; }
+    first-key := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            TopBar {
+                background: Look.line;
+                text: root.title;
+                dragged => { root.drag(); }
+                BarButton { icon: "\u{e8c8}"; icon-size: 14px; hint: T.film-copy-everything; clicked => { copier.select-all(); copier.copy(); } }
+                BarButton { icon: "\u{e8bb}"; hint: T.common-close; closes: true; clicked => { root.dismiss(); } }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 20px;
+                    padding-top: 8px;
+                    for fact in root.facts: VerticalLayout {
+                        if fact.head != "": Head { text: fact.head; }
+                        if fact.head == "": HorizontalLayout {
+                            accessible-role: text;
+                            accessible-label: fact.name + ": " + fact.value;
+                            padding-top: 6px;
+                            spacing: 14px;
+                            Silent { accessible-role: none; width: 170px; text: fact.name; color: Look.soft; vertical-alignment: top; }
+                            Label { text: fact.value; horizontal-stretch: 1; wrap: word-wrap; overflow: clip; vertical-alignment: top; accessible-role: none; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle { border-width: 1px; border-color: Look.edge; }
+    Tip { }
+}

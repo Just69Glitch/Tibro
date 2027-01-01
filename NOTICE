@@ -1,0 +1,24 @@
+Tibro
+Copyright 2026 Just69Glitch and the Tibro contributors
+https://github.com/Just69Glitch
+
+Tibro is licensed under the Apache License, Version 2.0. Whoever shares Tibro, changed or not,
+keeps this notice (section 4 of the license). The name Tibro is not part of the license
+(section 6): a changed version needs a name of its own.
+
+Tibro stands on the work of others:
+
+Slint - Copyright (c) SixtyFPS GmbH. Slint Royalty-free Desktop, Mobile, and Web Applications
+License 2.0. https://slint.dev
+GStreamer - GNU Lesser General Public License 2.1 or later. https://gstreamer.freedesktop.org
+This software uses libraries from the FFmpeg project under the LGPLv2.1.
+https://ffmpeg.org
+Portions of this software are copyright © 2024 The FreeType Project (www.freetype.org).
+All rights reserved. The Windows package uses the FreeType License.
+This software is based in part on the work of the Independent JPEG Group.
+libass - Copyright (c) the libass authors. ISC License. https://github.com/libass/libass
+Subtitles found online are provided by:
+The Subtitle Database (TSDB). https://thesubtitledb.org
+This product uses the TSDB API but is not endorsed by or affiliated with TSDB.
+
+Third-party code and dependency notices are in THIRD-PARTY.md.

@@ -1,0 +1,273 @@
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Look, GlassButton, Label, Note, Card, Tip, TopBar, BarButton } from "glass.slint";
+import { T } from "texts.slint";
+
+export struct PlaylistDiagnosticRow { key: string, label: string, state: string, poster: image, length: string, facts: string, more: string }
+
+// The list, in the panel of the player and in its own window.
+export component PlaylistBody inherits VerticalLayout {
+    in property <[PlaylistDiagnosticRow]> rows;
+    in property <bool> enabled;
+    in property <string> current;
+    in property <int> count;
+    in property <int> first;
+    in property <bool> apart;
+    callback add();
+    callback add-folder();
+    callback sort(int);
+    callback clear();
+    in property <bool> loops;
+    in property <string> loop-keys;
+    callback loop-toggled();
+    callback select(string);
+    callback move(string, int);
+    callback remove(string);
+    callback details(string);
+    callback page(string);
+    callback take-apart();
+    // The row that the mouse carries, how far, and the place where it would land.
+    property <int> carried: -1;
+    property <string> carried-key;
+    property <length> pulled;
+    property <int> target: -1;
+    // It was let go. The rows stay where they are until the list itself has the new order.
+    property <bool> dropped;
+    property <bool> carrying: root.carried >= 0 && !(root.dropped && root.target >= 0 && root.target < root.rows.length && root.rows[root.target].key == root.carried-key);
+    // From one row to the next. Details are folded meanwhile, so all rows are as high.
+    property <length> pitch: 78px;
+    function let-go() { root.carried = -1; root.target = -1; root.dropped = false; }
+    // The list did not take the new order.
+    Timer { interval: 800ms; running: root.dropped; triggered => { root.let-go(); } }
+    // The row whose details were folded again.
+    property <string> folded;
+    alignment: start;
+    spacing: 10px;
+    HorizontalLayout {
+        // All of it has to fit in both languages.
+        spacing: 2px;
+        GlassButton { text: T.playlist-add-files; enabled: root.enabled; clicked => { root.add(); } }
+        GlassButton { icon: "\u{e8f4}"; hint: T.playlist-add-a-folder; enabled: root.enabled; clicked => { root.add-folder(); } }
+        Rectangle { horizontal-stretch: 1; }
+        GlassButton { icon: "\u{e8ee}"; hint: root.loops ? T.loop-playlist-is-on : T.loop-playlist-is-off; keys-name: root.loop-keys; picks: true; active: root.loops; clicked => { root.loop-toggled(); } }
+        GlassButton { text: "A–Z"; hint: T.playlist-sort-by-name; enabled: root.enabled; clicked => { root.sort(0); } }
+        GlassButton { text: "Z–A"; hint: T.playlist-sort-name-backwards; enabled: root.enabled; clicked => { root.sort(1); } }
+        GlassButton { text: T.playlist-clear; enabled: root.enabled && root.count > 0; clicked => { root.clear(); } }
+        if !root.apart: GlassButton { icon: "\u{e8a7}"; hint: T.playlist-open-own-window; clicked => { root.take-apart(); } }
+    }
+    if root.count == 0: Note { text: T.playlist-empty; }
+    for row[index] in root.rows: touch := TouchArea {
+        // A press that moves this far carries the row.
+        property <bool> moving;
+        property <bool> mine: root.carrying && root.carried == index;
+        z: self.mine ? 1 : 0;
+        accessible-role: groupbox;
+        accessible-label: row.label;
+        accessible-description: row.key == root.current ? T.playlist-in-player-now : "";
+        accessible-item-index: root.first + index;
+        height: card.preferred-height;
+        enabled: root.enabled;
+        mouse-cursor: self.mine ? grabbing : pointer;
+        moved => {
+            if !self.pressed { return; }
+            if !self.moving && abs((self.mouse-y - self.pressed-y) / 1px) > 8 {
+                self.moving = true;
+                root.dropped = false;
+                root.carried-key = row.key;
+                root.carried = index;
+            }
+            if self.moving && root.carried == index {
+                root.pulled = clamp(self.mouse-y - self.pressed-y, -index * root.pitch - 12px, (root.rows.length - 1 - index) * root.pitch + 12px);
+                root.target = clamp(index + round(root.pulled / root.pitch), 0, root.rows.length - 1);
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { self.moving = false; }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.moving && root.carried == index {
+                if root.target == index { root.let-go(); } else {
+                    root.pulled = (root.target - index) * root.pitch;
+                    root.dropped = true;
+                    root.move(row.key, root.target - index);
+                }
+            }
+            if event.kind == PointerEventKind.cancel { root.let-go(); }
+        }
+        clicked => { if !self.moving { root.select(row.key); } }
+        // Where it would land.
+        if touch.mine: Rectangle {
+            y: (root.target - index) * root.pitch;
+            height: root.pitch - 10px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Look.accent.with-alpha(0.6);
+            background: Look.accent.with-alpha(0.12);
+            animate y { duration: Look.quick; easing: ease-out; }
+        }
+        card := Card {
+            x: touch.mine ? -4px : 0px;
+            width: touch.width + (touch.mine ? 8px : 0px);
+            y: touch.mine ? root.pulled : !root.carrying ? 0px : root.carried < index && index <= root.target ? -root.pitch : root.target <= index && index < root.carried ? root.pitch : 0px;
+            animate y { duration: root.carrying && !touch.mine ? Look.slide : 0ms; easing: ease-out; }
+            chosen: row.key == root.current;
+            lifted: touch.mine;
+            Rectangle {
+                height: 48px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 85px;
+                        border-radius: 6px;
+                        clip: true;
+                        background: #00000050;
+                        Image { accessible-role: none; width: parent.width; height: parent.height; source: row.poster; image-fit: cover; }
+                        if row.length != "": Rectangle {
+                            x: parent.width - self.width - 3px;
+                            y: parent.height - self.height - 3px;
+                            width: time.preferred-width + 8px;
+                            height: 15px;
+                            border-radius: 4px;
+                            background: #000000b0;
+                            time := Text { text: row.length; font-size: 10px; color: white; }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Label { text: row.label; wrap: word-wrap; max-height: 34px; color: row.key == root.current ? Look.accent : Look.ink; }
+                        Label { text: row.state == "File gone" ? T.playlist-file-gone : row.state == "Drive gone" ? T.playlist-drive-not-connected : row.state == "Metadata failed" ? T.playlist-cannot-be-read : row.facts; font-size: 11px; color: Look.soft; }
+                    }
+                }
+                // Only on the row under the mouse or with the keyboard.
+                Rectangle {
+                    x: parent.width - self.width;
+                    width: buttons.preferred-width + 8px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: Look.solid;
+                    opacity: (touch.has-hover && !root.carrying) || Look.keyboard-row == index ? 1 : 0;
+                    animate opacity { duration: Look.quick; }
+                    buttons := HorizontalLayout {
+                        padding: 3px;
+                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e768}"; hint: T.common-play; enabled: root.enabled; clicked => { root.select(row.key); } }
+                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e946}"; hint: T.common-details; opens: true; active: row.more != "" && root.folded != row.key; enabled: root.enabled; clicked => { if self.active { root.folded = row.key; } else { root.folded = ""; root.details(row.key); } } }
+                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e70e}"; hint: T.playlist-move-up; enabled: root.enabled && root.first + index > 0; clicked => { root.move(row.key, -1); } }
+                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e70d}"; hint: T.playlist-move-down; enabled: root.enabled && root.first + index < root.count - 1; clicked => { root.move(row.key, 1); } }
+                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e74d}"; hint: T.common-remove; enabled: root.enabled; clicked => { root.remove(row.key); } }
+                    }
+                }
+            }
+            if row.more != "" && root.folded != row.key && !root.carrying: Note { text: row.more; }
+        }
+    }
+    if root.count > 16: HorizontalLayout {
+        spacing: 6px;
+        GlassButton { text: T.playlist-back; enabled: root.first > 0; clicked => { root.page(max(0, root.first - 16)); } }
+        Label { horizontal-stretch: 1; horizontal-alignment: center; text: (root.first + 1) + "–" + min(root.count, root.first + 16) + " / " + root.count; }
+        GlassButton { text: T.playlist-more; enabled: root.first + 16 < root.count; clicked => { root.page(root.first + 16); } }
+    }
+}
+
+export component PlaylistWindow inherits Window {
+    icon: Look.logo;
+    in property <[PlaylistDiagnosticRow]> rows;
+    in property <bool> controls-enabled;
+    in property <string> current;
+    in property <int> count;
+    in property <int> first;
+    in-out property <bool> file-over;
+    // It docks when it is let go now.
+    in property <bool> docks;
+    in-out property <bool> reduced-motion <=> Look.reduced-motion;
+    callback add();
+    callback add-folder();
+    callback sort(int);
+    callback clear();
+    in property <bool> loops;
+    in property <string> loop-keys;
+    callback loop-toggled();
+    callback select(string);
+    callback move(string, int);
+    callback remove(string);
+    callback details(string);
+    callback page(string);
+    callback dock();
+    callback dismiss();
+    callback drag(length, length);
+    public function rows-end(left: int) { if Look.keyboard-row >= left { close.take-keyboard(); } }
+    title: T.common-playlist;
+    no-frame: true;
+    resize-border-width: 6px;
+    preferred-width: 420px;
+    preferred-height: 640px;
+    min-width: 360px;
+    min-height: 300px;
+    background: Look.solid;
+    in property <bool> light;
+    function show-light() { Look.light = root.light; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed light => { root.show-light(); }
+    init => { root.show-light(); }
+    default-font-family: "Segoe UI Variable";
+    forward-focus: first-key;
+    out property <bool> player-keys: first-key.has-focus;
+    // As in the player: the keys belong to the film until Tab goes to a button.
+    first-key := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape && !self.has-focus { self.focus(); return EventResult.accept; }
+            EventResult.reject
+        }
+        VerticalLayout {
+            TopBar {
+                background: Look.line;
+                text: root.title;
+                pressed(x, y) => { root.drag(x, y); }
+                close := BarButton { icon-size: 14px; icon: "\u{e90d}"; hint: T.playlist-back-into-player; clicked => { root.dock(); } }
+                BarButton { icon: "\u{e8bb}"; hint: T.common-close; closes: true; clicked => { root.dismiss(); } }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 14px;
+                    PlaylistBody {
+                        apart: true;
+                        rows: root.rows;
+                        enabled: root.controls-enabled;
+                        current: root.current;
+                        count: root.count;
+                        first: root.first;
+                        add => { root.add(); }
+                        add-folder => { root.add-folder(); }
+                        sort(direction) => { root.sort(direction); }
+                        clear => { root.clear(); }
+                        loops: root.loops;
+                        loop-keys: root.loop-keys;
+                        loop-toggled => { root.loop-toggled(); }
+                        select(key) => { root.select(key); }
+                        move(key, step) => { root.move(key, step); }
+                        remove(key) => { root.remove(key); }
+                        details(key) => { root.details(key); }
+                        page(start) => { root.page(start); }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        border-width: root.file-over ? 3px : 1px;
+        border-color: root.file-over ? Look.accent : Look.edge;
+        background: root.file-over ? #00000080 : transparent;
+        if root.file-over: Text { text: T.drop-to-add; color: Look.on-film; font-size: 24px; }
+    }
+    // It covers the place where it lands, so it says so itself.
+    if root.docks: Rectangle {
+        background: Look.solid.with-alpha(0.94);
+        border-width: 3px;
+        border-color: Look.accent;
+        VerticalLayout {
+            alignment: center;
+            spacing: 12px;
+            Text { text: "\u{e90d}"; font-family: Look.icon-font; accessible-role: none; font-size: 40px; color: Look.accent; horizontal-alignment: center; }
+            Label { text: T.drop-let-go-to-dock; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+        }
+    }
+    Tip { }
+}

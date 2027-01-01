@@ -1,0 +1,15 @@
+[package]
+name = "player-video"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gstreamer = { version = "=0.25.4", features = ["v1_28"] }
+gstreamer-video = { version = "=0.25.4", features = ["v1_28"] }
+
+[lints]
+workspace = true

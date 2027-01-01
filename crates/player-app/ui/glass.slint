@@ -1,0 +1,1538 @@
+import { ScrollView } from "std-widgets.slint";
+import { T } from "texts.slint";
+// Parts of the player's look: glass panels, buttons, sliders and switches.
+// What a theme can change. A base is the glass of the panels.
+export struct Colors { accent: color, accent-ink: color, base: color }
+export global Look {
+    in-out property <Colors> dark-colors: { accent: #e2b866, accent-ink: #1a1408, base: #12161d };
+    in-out property <Colors> light-colors: { accent: #8a5f0c, accent-ink: #ffffff, base: #f6f7f9 };
+    property <Colors> colors: root.light ? root.light-colors : root.dark-colors;
+    // The name of the app, for every window.
+    out property <string> app-name: "Tibro";
+    // The row of a list whose control has the keyboard, or -1.
+    in-out property <int> keyboard-row: -1;
+    // The name of the setting that was searched for.
+    in-out property <string> found;
+    // While this is on, that name tells where it is.
+    in-out property <bool> seeking;
+    in-out property <length> found-at;
+    // The window has no room for a control beside its text.
+    in-out property <bool> narrow;
+    // Blur needs the graphics card. Without it panels are nearly opaque instead.
+    in-out property <bool> glass: true;
+    in-out property <bool> reduced-motion: false;
+    in-out property <bool> light;
+    // The name of the button under the mouse, its keys, and where the button is.
+    in-out property <string> tip;
+    in-out property <string> tip-keys;
+    in-out property <length> tip-x;
+    in-out property <length> tip-top;
+    in-out property <length> tip-bottom;
+    // Windows 10 has an older font with the same signs.
+    in property <string> icon-font: "Segoe Fluent Icons";
+    out property <duration> quick: root.reduced-motion ? 0ms : 140ms;
+    out property <duration> slide: root.reduced-motion ? 0ms : 240ms;
+    out property <image> logo: @image-url("tibro.png");
+    out property <image> logo-small: @image-url("tibro-small.png");
+    out property <color> solid: root.colors.base;
+    out property <brush> panel: root.colors.base.with-alpha(!root.glass ? 0.96 : root.light ? 0.784 : 0.66);
+    // Cards, the chosen card, and what a slider or a switch runs in.
+    out property <color> fill: root.light ? #0000000a : #ffffff0d;
+    out property <color> fill-chosen: root.light ? #00000014 : #ffffff1a;
+    out property <color> track: root.light ? #0000002e : #ffffff30;
+    // Text on a darkened film.
+    out property <color> on-film: #f3f5f8;
+    out property <color> edge: root.light ? #00000024 : #ffffff24;
+    out property <color> line: root.light ? #00000014 : #ffffff16;
+    out property <color> hover: root.light ? #00000014 : #ffffff1c;
+    out property <color> press: root.light ? #00000026 : #ffffff30;
+    out property <color> ink: root.light ? #1b2028 : #f3f5f8;
+    out property <color> soft: root.light ? #1b2028b8 : #f3f5f8b8;
+    out property <color> accent: root.colors.accent;
+    out property <color> accent-ink: root.colors.accent-ink;
+    // Louder than the film itself.
+    out property <color> loud: root.light ? #b53f22 : #e2785a;
+    // The shapes of marks, by the number that is saved with them.
+    out property <[string]> mark-paths: [
+        "M8 2 A6 6 0 1 1 8 14 A6 6 0 1 1 8 2 Z",
+        "M2.5 2.5 H13.5 V13.5 H2.5 Z",
+        "M8 1 L15 8 L8 15 L1 8 Z",
+        "M1.5 3 H14.5 L8 14.5 Z",
+        "M3 1 H5 V2 H14.5 L11.5 5.5 L14.5 9 H5 V15 H3 Z",
+        "M3.5 1 H12.5 V15 L8 11 L3.5 15 Z",
+        "M8.00 0.90 L9.94 6.03 L15.42 6.29 L11.14 9.72 L12.58 15.01 L8.00 12.00 L3.42 15.01 L4.86 9.72 L0.58 6.29 L6.06 6.03 Z",
+        "M8 14.5 C3 10.5 1 8 1 5.2 C1 3 2.7 1.5 4.7 1.5 C6.1 1.5 7.3 2.2 8 3.4 C8.7 2.2 9.9 1.5 11.3 1.5 C13.3 1.5 15 3 15 5.2 C15 8 13 10.5 8 14.5 Z",
+        "M8 1.5 A6.5 6.5 0 1 1 8 14.5 A6.5 6.5 0 1 1 8 1.5 Z M8 4.5 A3.5 3.5 0 1 0 8 11.5 A3.5 3.5 0 1 0 8 4.5 Z",
+        "M8 1.5 L14.5 13 H1.5 Z",
+        "M3 1.5 L14.5 8 L3 14.5 Z",
+        "M8 1 L14 4.5 V11.5 L8 15 L2 11.5 V4.5 Z",
+        "M6 1.5 H10 V6 H14.5 V10 H10 V14.5 H6 V10 H1.5 V6 H6 Z",
+        "M3.8 1.5 L8 5.7 L12.2 1.5 L14.5 3.8 L10.3 8 L14.5 12.2 L12.2 14.5 L8 10.3 L3.8 14.5 L1.5 12.2 L5.7 8 L1.5 3.8 Z",
+        "M1.5 8.5 L3.8 6.2 L6.5 8.9 L12.3 3 L14.6 5.3 L6.5 13.4 Z",
+        "M6.2 1.5 H9.8 L9.2 10 H6.8 Z M6.4 11.5 H9.6 V14.7 H6.4 Z",
+        "M9.5 1 L3 9 H7.2 L6 15 L13 6.6 H8.7 Z",
+        "M8 15 C4.5 10.8 3 8.5 3 6 A5 5 0 1 1 13 6 C13 8.5 11.5 10.8 8 15 Z M8 4 A2 2 0 1 0 8 8 A2 2 0 1 0 8 4 Z",
+        "M3 2 H13 C14 2 14.8 2.8 14.8 3.8 V9.2 C14.8 10.2 14 11 13 11 H8 L4.2 14.5 V11 H3 C2 11 1.2 10.2 1.2 9.2 V3.8 C1.2 2.8 2 2 3 2 Z",
+        "M6 2.5 L13.5 1 V11.5 A2.3 2.1 0 1 1 11.7 9.6 V4.6 L7.8 5.4 V13 A2.3 2.1 0 1 1 6 11 Z",
+        "M10.5 1.5 A6.8 6.8 0 1 0 14.5 10.8 A5.6 5.6 0 0 1 10.5 1.5 Z",
+        "M1.5 4 L5 7.5 L8 2 L11 7.5 L14.5 4 L13 13.5 H3 Z",
+        "M8 1.2 C9 1.2 9.4 2 9.4 2.6 C11.6 3.2 12.6 5 12.6 7.2 V10 L14 12 H2 L3.4 10 V7.2 C3.4 5 4.4 3.2 6.6 2.6 C6.6 2 7 1.2 8 1.2 Z M6.2 13 H9.8 C9.8 14.2 9 15 8 15 C7 15 6.2 14.2 6.2 13 Z",
+        "M2.5 3.5 H9 C9.8 3.5 10.5 4.2 10.5 5 V6.5 L14.8 4 V12 L10.5 9.5 V11 C10.5 11.8 9.8 12.5 9 12.5 H2.5 C1.7 12.5 1 11.8 1 11 V5 C1 4.2 1.7 3.5 2.5 3.5 Z",
+    ];
+    public pure function mark-shape(icon: int) -> string {
+        [T.shapes-dot, T.shapes-square, T.shapes-diamond, T.shapes-triangle-down, T.shapes-flag, T.shapes-bookmark, T.shapes-star, T.shapes-heart, T.shapes-ring, T.shapes-triangle-up, T.shapes-play-sign, T.shapes-hexagon, T.shapes-plus, T.shapes-cross, T.shapes-tick, T.shapes-exclamation-mark, T.shapes-lightning, T.shapes-pin, T.shapes-speech-bubble, T.shapes-music-note, T.shapes-moon, T.shapes-crown, T.shapes-bell, T.shapes-camera][icon]
+    }
+}
+
+// A mark as it stands in the film.
+export component MarkSign inherits Path {
+    in property <color> paint;
+    in property <int> icon;
+    in property <length> size: 14px;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    fill: root.paint;
+    // A colour like the one behind it can still be seen.
+    stroke: Look.ink.with-alpha(0.45);
+    stroke-width: 1px;
+    commands: Look.mark-paths[root.icon];
+}
+export struct MarkShape { icon: int, shown: bool }
+
+// Colours as the user writes them, like #e2b866.
+export global Paint {
+    pure callback text(color) -> string;
+    // The colour that was there if the text is none.
+    pure callback read(string, color) -> color;
+    pure callback name(color) -> string;
+    read(text, now) => { now }
+}
+
+export struct SettingName { page: int, part: string, name: string }
+// The sentences that come from the player's code, in the language of the window.
+export global Words {
+    pure callback say(text: string, language: int) -> string;
+    say(text, language) => { text }
+    // Without the sentences that only repeat what the settings show.
+    pure callback problem(text: string, language: int) -> string;
+    problem(text, language) => { text }
+    // The settings that contain every word of the search.
+    pure callback find(names: [SettingName], search: string) -> [SettingName];
+    find(names, search) => { names }
+}
+
+export component Glass inherits Rectangle {
+    in property <bool> clear: false;
+    in property <bool> solid: false;
+    background: root.clear ? transparent : root.solid ? Look.solid : Look.panel;
+    backdrop-blur: Look.glass && !root.clear && !root.solid ? 24px : 0px;
+    border-width: root.clear ? 0px : 1px;
+    border-color: Look.edge;
+    border-radius: 14px;
+}
+
+export component Label inherits Text {
+    color: Look.ink;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// The same for the eye only: a screen reader has the words from the control around it. Slint asks for
+// `accessible-role: none` here and again wherever it is used, or the text is read all the same.
+export component Silent inherits Text {
+    accessible-role: none;
+    color: Look.ink;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component FocusRing inherits Rectangle {
+    in property <bool> on;
+    in property <length> radius: 8px;
+    border-radius: root.radius + 2px;
+    border-width: root.on ? 2px : 0px;
+    border-color: Look.accent;
+}
+
+// `size` is the square an icon sits in; with a text it grows to fit.
+export component GlassButton inherits Rectangle {
+    in property <int> list-row: -1;
+    in property <string> icon;
+    in property <string> text;
+    in property <string> hint: root.text;
+    // The shortcut that does the same.
+    in property <string> keys-name;
+    in property <bool> enabled: true;
+    in property <bool> active: false;
+    in property <bool> primary: false;
+    // Seen as a button without the mouse, too.
+    in property <bool> filled: false;
+    in property <bool> leading: false;
+    in property <length> size: 36px;
+    in property <length> icon-size: 16px;
+    // What the mouse does where Windows keeps it from us: 1 over the button, 2 pressed.
+    in property <int> told-mouse: 0;
+    // Small, in the corner: more about what is on.
+    in property <string> badge;
+    in property <string> badge-font: "Segoe UI Variable";
+    // Red under the mouse, as Windows shows the button that closes.
+    in property <bool> closes: false;
+    out property <bool> has-hover: touch.has-hover || root.told-mouse > 0;
+    // For screen readers: one of several or something that is on or off, which `active` tells.
+    in property <bool> picks: false;
+    // It shows and hides something.
+    in property <bool> opens: false;
+    in property <bool> opened: root.active;
+    callback clicked();
+    // It can be put elsewhere: with the mouse, or with Ctrl and an arrow key.
+    in property <bool> sorts: false;
+    property <bool> carried;
+    callback pulled(length, length);
+    callback let-go();
+    callback stepped(int);
+    public function take-keyboard() { keys.focus(); }
+    height: root.size;
+    min-width: root.text == "" ? root.size : row.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: root.primary && root.text == "" ? root.size / 2 : 8px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.closes && root.has-hover ? (touch.pressed ? #a3271a : #c4392b)
+        : root.primary ? (root.has-hover ? Look.accent.brighter(12%) : Look.accent)
+        : touch.pressed || root.told-mouse == 2 ? Look.press
+        : root.has-hover || root.active ? Look.hover : root.filled ? Look.fill-chosen : transparent;
+    animate background { duration: Look.quick; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.text == "" || root.text == root.hint ? root.hint : root.text + ", " + root.hint;
+    accessible-description: root.keys-name;
+    accessible-enabled: root.enabled;
+    // Not "expanded": Slint cannot be asked to close again what is, only to switch it.
+    accessible-checkable: root.picks || root.opens;
+    accessible-checked: root.opens ? root.opened : root.active || root.primary;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    row := HorizontalLayout {
+        alignment: root.leading ? start : center;
+        spacing: 8px;
+        padding-left: root.text == "" ? 0px : 12px;
+        padding-right: self.padding-left;
+        if root.icon != "": Text {
+            text: root.icon;
+            font-family: Look.icon-font; accessible-role: none;
+            font-size: root.icon-size;
+            color: root.closes && root.has-hover ? white : root.primary ? Look.accent-ink : root.active ? Look.accent : Look.ink;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+        if root.text != "": Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: 13px;
+            color: root.primary ? Look.accent-ink : root.active ? Look.accent : Look.ink;
+            vertical-alignment: center;
+        }
+    }
+    keys := FocusScope {
+        focus-gained(reason) => { Look.keyboard-row = root.list-row; }
+        focus-lost(reason) => { Look.keyboard-row = -1; }
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if root.sorts && event.modifiers.control && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                root.stepped(event.text == Key.LeftArrow ? -1 : 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ")
+                && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.badge != "": Text { x: root.width - self.width - 3px; y: 2px; text: root.badge; accessible-role: none; font-family: root.badge-font; font-size: 10px; font-weight: 700; color: Look.accent; }
+    // A gap, or gold on gold would not show.
+    property <length> ring: root.primary ? 5px : 2px;
+    FocusRing { x: -root.ring; y: -root.ring; width: parent.width + 2 * root.ring; height: parent.height + 2 * root.ring; on: keys.has-focus; radius: root.border-radius + root.ring - 2px; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.carried ? grabbing : pointer;
+        clicked => { Look.tip = ""; if !root.carried { root.clicked(); } }
+        moved => {
+            if root.sorts && self.pressed {
+                if !root.carried && (abs((self.mouse-x - self.pressed-x) / 1px) > 6 || abs((self.mouse-y - self.pressed-y) / 1px) > 6) { Look.tip = ""; root.carried = true; }
+                if root.carried { root.pulled(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); }
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.carried = false; }
+            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.carried { root.let-go(); }
+        }
+        changed has-hover => {
+            if self.has-hover && (root.hint != root.text || root.keys-name != "") {
+                Look.tip-keys = root.keys-name;
+                Look.tip-x = root.absolute-position.x + root.width / 2;
+                Look.tip-top = root.absolute-position.y;
+                Look.tip-bottom = root.absolute-position.y + root.height;
+                Look.tip = root.hint;
+            } else if !self.has-hover && Look.tip == root.hint { Look.tip = ""; }
+        }
+    }
+}
+
+// A text of one line.
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <string> label: root.placeholder-text;
+    in property <bool> enabled: true;
+    in property <string> icon;
+    // Behind the text, such as a unit.
+    in property <string> suffix;
+    // Where the text stands in a language written from left to right. Otherwise the field is mirrored.
+    in property <TextHorizontalAlignment> alignment: left;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    // An arrow key: 1 up, -1 down.
+    callback stepped(int);
+    property <length> before: root.icon == "" ? 10px : 34px;
+    property <length> behind: root.suffix == "" ? 10px : after.preferred-width + 15px;
+    height: 34px;
+    min-width: 50px;
+    forward-focus: input;
+    border-radius: 9px;
+    background: Look.fill-chosen;
+    border-width: 1px;
+    border-color: input.has-focus ? Look.accent : Look.line;
+    animate border-color { duration: Look.quick; }
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: text-input;
+    accessible-label: root.label;
+    accessible-description: root.suffix;
+    accessible-enabled: root.enabled;
+    accessible-value: root.text;
+    accessible-placeholder-text: root.label == root.placeholder-text ? "" : root.placeholder-text;
+    accessible-action-set-value(value) => { if root.enabled { root.text = value; root.edited(value); root.accepted(value); } }
+    TouchArea { mouse-cursor: MouseCursor.text; enabled: root.enabled; clicked => { input.focus(); } }
+    if root.icon != "": Text { x: T.rtl ? root.width - self.width - 11px : 11px; text: root.icon; font-family: Look.icon-font; accessible-role: none; font-size: 13px; color: Look.soft; }
+    if root.text == "" && input.preedit-text == "": Silent { accessible-role: none; x: room.x; width: room.width; horizontal-alignment: T.rtl ? right : left; text: root.placeholder-text; color: Look.soft; }
+    after := Silent { accessible-role: none; x: T.rtl ? 10px : root.width - self.preferred-width - 10px; text: root.suffix; font-size: 12px; color: Look.soft; }
+    room := Rectangle {
+        x: T.rtl ? root.behind : root.before;
+        width: root.width - root.before - root.behind;
+        clip: true;
+        input := TextInput {
+            accessible-role: none;
+            x: 0px;
+            width: max(room.width, self.preferred-width);
+            height: 100%;
+            enabled: root.enabled;
+            single-line: true;
+            font-size: 13px;
+            color: Look.ink;
+            selection-background-color: Look.accent;
+            selection-foreground-color: Look.accent-ink;
+            vertical-alignment: center;
+            horizontal-alignment: (root.alignment == TextHorizontalAlignment.right) != T.rtl ? right : left;
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+            key-pressed(event) => {
+                if event.text == Key.UpArrow { root.stepped(1); return accept; }
+                if event.text == Key.DownArrow { root.stepped(-1); return accept; }
+                reject
+            }
+            // What is typed stays in view.
+            cursor-position-changed(at) => {
+                if at.x + self.x < 0px { self.x = -at.x; }
+                if at.x + self.x > room.width - 2px { self.x = room.width - 2px - at.x; }
+                self.x = min(0px, max(room.width - self.width, self.x));
+            }
+        }
+    }
+}
+// One of several names, from a list that opens below.
+export component Choice inherits Rectangle {
+    in property <[string]> model;
+    in property <string> label;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(string);
+    property <int> rows: min(8, root.model.length);
+    property <bool> open: list.is-open;
+    // The row that Return takes.
+    property <int> at;
+    function take(index: int) {
+        if index < 0 || index >= root.model.length { return; }
+        root.current-index = index;
+        root.selected(root.model[index]);
+    }
+    function unfold() { root.at = root.current-index; list.show(); }
+    height: 34px;
+    min-width: 120px;
+    border-radius: 9px;
+    background: touch.has-hover || root.open ? Look.press : Look.fill-chosen;
+    animate background { duration: Look.quick; }
+    border-width: 1px;
+    border-color: root.open || keys.has-focus ? Look.accent : Look.line;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { if root.enabled { root.unfold(); } }
+    accessible-enabled: root.enabled;
+    accessible-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+    accessible-action-expand => { if root.enabled { root.unfold(); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        Silent { accessible-role: none; horizontal-stretch: 1; text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : ""; }
+        Text { text: "\u{e70d}"; font-family: Look.icon-font; accessible-role: none; font-size: 10px; color: Look.soft; vertical-alignment: center; }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+            if event.text == Key.UpArrow { root.take(root.current-index - 1); return accept; }
+            if event.text == Key.DownArrow { root.take(root.current-index + 1); return accept; }
+            if event.text == Key.Return || event.text == " " { if !event.repeat { root.unfold(); } return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.unfold(); } }
+    list := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: root.rows * 32px + 10px;
+        close-policy: close-on-click-outside;
+        forward-focus: rows-keys;
+        rows-keys := FocusScope {
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.label;
+            accessible-delegate-focus: root.at;
+            key-pressed(event) => {
+                if event.text == Key.UpArrow { root.at = max(0, root.at - 1); return accept; }
+                if event.text == Key.DownArrow { root.at = min(root.model.length - 1, root.at + 1); return accept; }
+                if event.text == Key.Escape { list.close(); return accept; }
+                if event.text == Key.Return || event.text == " " { root.take(root.at); list.close(); return accept; }
+                accept
+            }
+            Rectangle {
+                background: Look.solid;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Look.edge;
+                clip: true;
+                ScrollView {
+                    y: 4px;
+                    height: parent.height - 8px;
+                    content-y: -max(0, root.current-index - root.rows + 1) * 32px;
+                    VerticalLayout {
+                        alignment: start;
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        for name[index] in root.model: Rectangle {
+                            accessible-role: AccessibleRole.list-item;
+                            accessible-label: name;
+                            accessible-item-index: index;
+                            accessible-item-count: root.model.length;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: root.current-index == index;
+                            accessible-action-default => { root.take(index); list.close(); }
+                            height: 32px;
+                            border-radius: 7px;
+                            background: root.at == index ? Look.hover : transparent;
+                            row-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                changed has-hover => { if self.has-hover { root.at = index; } }
+                                // The row goes with the list, and what it still had to do with it.
+                                clicked => { root.take(index); list.close(); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 8px;
+                                Silent { accessible-role: none; horizontal-stretch: 1; text: name; color: root.current-index == index ? Look.accent : Look.ink; }
+                                if root.current-index == index: Text { text: "\u{e73e}"; font-family: Look.icon-font; accessible-role: none; font-size: 12px; color: Look.accent; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+// A button in the bar at the top.
+export component BarButton inherits GlassButton {
+    size: 40px;
+    width: 46px;
+    icon-size: 10px;
+    border-radius: 0px;
+}
+// The bar at the top of every window: the app on the left, what the window shows in the middle.
+export component TopBar inherits Rectangle {
+    in property <string> text;
+    out property <bool> has-hover: area.has-hover;
+    // The mouse holds the bar at this place of it.
+    callback pressed(length, length);
+    callback dragged();
+    callback double-clicked();
+    callback menu(length, length);
+    height: 40px;
+    area := TouchArea {
+        moved => { if self.pressed { root.dragged(); } }
+        double-clicked => { root.double-clicked(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { root.pressed(self.mouse-x, self.mouse-y); }
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+        }
+        app := HorizontalLayout {
+            x: 0px;
+            width: self.preferred-width;
+            padding-left: 12px;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Image { accessible-role: none; source: Look.logo-small; width: 20px; height: 20px; } }
+            Label { text: Look.app-name; font-weight: 600; }
+        }
+        name := Label {
+            // In the middle of the window, as long as nothing is in the way.
+            property <length> free: root.width - app.width - buttons.width - 32px;
+            width: max(0px, min(self.preferred-width, self.free));
+            x: max(app.width + 16px, min((root.width - self.width) / 2, root.width - buttons.width - self.width - 16px));
+            height: 100%;
+            text: root.text;
+            color: Look.soft;
+            horizontal-alignment: center;
+            accessible-role: AccessibleRole.text;
+        }
+        buttons := HorizontalLayout {
+            x: root.width - self.width;
+            width: self.preferred-width;
+            @children
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Look.line; }
+}
+
+// Names the button under the mouse. A window has one, above everything else.
+export component Tip inherits Rectangle {
+    property <bool> due;
+    property <string> name: Look.tip;
+    changed name => { root.due = false; wait.running = root.name != ""; if root.name != "" { wait.restart(); } }
+    wait := Timer { interval: 500ms; running: false; triggered => { root.due = true; self.running = false; } }
+    if root.due && root.name != "": Rectangle {
+        width: min(names.preferred-width, root.width - 16px);
+        height: 30px;
+        x: max(8px, min(root.width - self.width - 8px, Look.tip-x - root.absolute-position.x - self.width / 2));
+        y: Look.tip-top - root.absolute-position.y > self.height + 14px ? Look.tip-top - root.absolute-position.y - self.height - 8px : Look.tip-bottom - root.absolute-position.y + 8px;
+        background: Look.solid;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Look.edge;
+        names := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 10px;
+            // Plain text: names of tracks and films come from files.
+            Silent { accessible-role: none; font-size: 12px; text: root.name; }
+            if Look.tip-keys != "": Silent { accessible-role: none; font-size: 12px; text: Look.tip-keys; color: Look.soft; }
+        }
+    }
+}
+
+export struct MenuChoice { id: int, text: string, chosen: bool, line: bool }
+// With choices it opens a second menu beside it.
+export struct MenuEntry { id: int, icon: string, text: string, keys: string, enabled: bool, line: bool, choices: [MenuChoice] }
+// Opens where the mouse was pressed. The keyboard moves in it, too.
+export component Menu inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    in property <length> at-x;
+    in property <length> at-y;
+    callback chosen(int);
+    callback picked(int, int);
+    callback closed();
+    property <int> at: -1;
+    // The entry whose choices are open, and the choice under the mouse or the keyboard.
+    property <int> sub: -1;
+    property <int> sub-at: -1;
+    property <bool> in-sub;
+    function step(by: int) {
+        if root.in-sub {
+            root.sub-at = mod(root.sub-at + by + root.entries[root.sub].choices.length, root.entries[root.sub].choices.length);
+        } else {
+            root.sub = -1;
+            root.at = mod(root.at + by + root.entries.length, root.entries.length);
+        }
+    }
+    function open-choices(index: int) {
+        later.stop();
+        root.at = index;
+        root.sub = root.entries[index].enabled && root.entries[index].choices.length > 0 ? index : -1;
+    }
+    function leave-choices() { root.sub = -1; root.in-sub = false; }
+    // The way to the choices leads over other entries.
+    later := Timer { interval: 160ms; running: false; triggered => { self.stop(); if root.at >= 0 { root.open-choices(root.at); } } }
+    TouchArea {
+        clicked => { root.closed(); }
+        pointer-event(event) => { if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { root.closed(); } }
+        scroll-event(event) => { accept }
+    }
+    keys := FocusScope {
+        init => { self.focus(); }
+        accessible-role: AccessibleRole.list;
+        accessible-label: T.common-menu;
+        // The choices of an entry stand right behind it.
+        accessible-delegate-focus: root.in-sub ? root.sub + 1 + root.sub-at : root.sub >= 0 && root.at > root.sub ? root.at + root.entries[root.sub].choices.length : root.at;
+        key-pressed(event) => {
+            if event.text == Key.DownArrow || event.text == Key.Tab { root.step(1); return accept; }
+            if event.text == Key.UpArrow || event.text == Key.Backtab { root.step(root.at < 0 ? 0 : -1); return accept; }
+            if (event.text == Key.Escape || event.text == Key.LeftArrow) && root.sub >= 0 { root.leave-choices(); return accept; }
+            if event.text == Key.Escape { root.closed(); return accept; }
+            if root.in-sub && (event.text == Key.Return || event.text == " ") {
+                if !event.repeat { root.picked(root.entries[root.sub].id, root.entries[root.sub].choices[root.sub-at].id); }
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.Return || event.text == " ") && root.at >= 0 && root.entries[root.at].choices.length > 0 {
+                root.open-choices(root.at);
+                if root.sub >= 0 { root.in-sub = true; root.sub-at = 0; }
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ") && !event.repeat {
+                if root.at >= 0 && root.entries[root.at].enabled { root.chosen(root.entries[root.at].id); }
+                return accept;
+            }
+            accept
+        }
+        box := Glass {
+            x: max(8px, min(root.width - self.width - 8px, root.at-x));
+            y: max(8px, min(root.height - self.height - 8px, root.at-y));
+            width: max(240px, rows.preferred-width);
+            height: rows.preferred-height;
+            solid: !Look.glass;
+            TouchArea { }
+            rows := VerticalLayout {
+                padding: 6px;
+                for entry[index] in root.entries: row := Rectangle {
+                    height: entry.line ? 41px : 32px;
+                    z: root.sub == index ? 1 : 0;
+                    if entry.line: Rectangle { y: 4px; x: 8px; width: parent.width - 16px; height: 1px; background: Look.line; }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: 32px;
+                        border-radius: 8px;
+                        background: root.at == index ? Look.hover : transparent;
+                        opacity: entry.enabled ? 1 : 0.4;
+                        accessible-role: AccessibleRole.list-item;
+                        accessible-label: entry.text;
+                        accessible-description: entry.keys;
+                        accessible-enabled: entry.enabled;
+                        accessible-expandable: entry.choices.length > 0;
+                        accessible-expanded: root.sub == index;
+                        function unfold() { root.open-choices(index); if root.sub >= 0 { root.in-sub = true; root.sub-at = 0; } }
+                        accessible-action-expand => { if entry.choices.length > 0 { self.unfold(); } }
+                        accessible-action-default => { if entry.choices.length > 0 { self.unfold(); } else if entry.enabled { root.chosen(entry.id); } }
+                        TouchArea {
+                            mouse-cursor: entry.enabled ? pointer : default;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.at = index;
+                                    root.in-sub = false;
+                                    root.sub-at = -1;
+                                    later.stop();
+                                    // `restart` leaves a timer alone that never ran.
+                                    if root.sub != index { later.start(); }
+                                }
+                            }
+                            clicked => {
+                                if entry.choices.length > 0 { root.open-choices(index); }
+                                else if entry.enabled { root.chosen(entry.id); }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            Text { width: 18px; text: entry.icon; font-family: Look.icon-font; accessible-role: none; font-size: 14px; color: Look.ink; vertical-alignment: center; horizontal-alignment: center; }
+                            Silent { accessible-role: none; text: entry.text; horizontal-stretch: 1; }
+                            Silent { accessible-role: none; text: entry.keys; font-size: 12px; color: Look.soft; }
+                            if entry.choices.length > 0: Text { text: "\u{e76c}"; font-family: Look.icon-font; accessible-role: none; font-size: 10px; color: Look.soft; vertical-alignment: center; }
+                        }
+                    }
+                    if root.sub == index: Glass {
+                        property <length> top: row.absolute-position.y - root.absolute-position.y;
+                        x: box.x + box.width + self.width + 8px <= root.width ? row.width + 8px : -self.width - 8px;
+                        y: max(8px - self.top, min(root.height - 8px - self.height - self.top, row.height - 38px));
+                        // The rows tell the layout nothing about their texts.
+                        width: 200px;
+                        height: choices.preferred-height;
+                        solid: !Look.glass;
+                        TouchArea { }
+                        choices := VerticalLayout {
+                            padding: 6px;
+                            for choice[place] in entry.choices: Rectangle {
+                                height: choice.line ? 41px : 32px;
+                                if choice.line: Rectangle { y: 4px; x: 8px; width: parent.width - 16px; height: 1px; background: Look.line; }
+                                Rectangle {
+                                    y: parent.height - self.height;
+                                    height: 32px;
+                                    border-radius: 8px;
+                                    background: root.sub-at == place ? Look.hover : transparent;
+                                    accessible-role: AccessibleRole.list-item;
+                                    accessible-label: choice.text;
+                                    accessible-item-selectable: true;
+                                    accessible-item-selected: choice.chosen;
+                                    accessible-action-default => { root.picked(entry.id, choice.id); }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        changed has-hover => {
+                                            if self.has-hover { later.stop(); root.at = root.sub; root.in-sub = true; root.sub-at = place; }
+                                        }
+                                        clicked => { root.picked(entry.id, choice.id); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 16px;
+                                        spacing: 10px;
+                                        Text { width: 14px; text: choice.chosen ? "\u{e73e}" : ""; font-family: Look.icon-font; accessible-role: none; font-size: 12px; color: Look.accent; vertical-alignment: center; }
+                                        Silent { accessible-role: none; text: choice.text; color: choice.chosen ? Look.accent : Look.ink; horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What a setting does, below its name.
+component Detail inherits Text {
+    // Its switch or field tells it.
+    accessible-role: none;
+    color: Look.soft;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// The name of a setting. A search makes it gold and brings it into view.
+component SettingLabel inherits Silent {
+    accessible-role: none;
+    color: Look.found == root.text ? Look.accent : Look.ink;
+    property <length> place: Look.seeking && Look.found == root.text ? self.absolute-position.y : -1px;
+    changed place => { if self.place >= 0px { Look.found-at = self.place; } }
+}
+export component GlassSwitch inherits Rectangle {
+    in property <int> list-row: -1;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> text;
+    // Smaller, below the name.
+    in property <string> detail;
+    // Its name where no text stands beside it.
+    in property <string> label: root.text;
+    callback toggled();
+    function flip() { root.checked = !root.checked; root.toggled(); }
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-description: root.detail;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.flip(); } }
+    HorizontalLayout {
+        spacing: 12px;
+        if root.text != "": VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            SettingLabel { accessible-role: none; text: root.text; }
+            if root.detail != "": Detail { accessible-role: none; text: root.detail; }
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            Rectangle {
+                width: 38px;
+                height: 22px;
+                border-radius: 11px;
+                background: root.checked ? Look.accent : Look.track;
+                animate background { duration: Look.quick; }
+                Rectangle {
+                    x: root.checked ? 19px : 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: root.checked ? Look.accent-ink : Look.ink;
+                    animate x { duration: Look.quick; easing: ease-out; }
+                }
+                FocusRing { x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; on: keys.has-focus; radius: 14px; }
+            }
+        }
+    }
+    keys := FocusScope {
+        focus-gained(reason) => { Look.keyboard-row = root.list-row; }
+        focus-lost(reason) => { Look.keyboard-row = -1; }
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                if !event.repeat { root.flip(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.flip(); } }
+}
+
+// Reports while dragging with `changed` and once at the end with `released`.
+export component GlassSlider inherits Rectangle {
+    in property <int> list-row: -1;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    in property <float> step: (root.maximum - root.minimum) / 20;
+    // A line at this value, and another colour above it.
+    in property <float> mark: root.maximum;
+    // The knob is always there, not only under the mouse.
+    in property <bool> knob;
+    in property <bool> enabled: true;
+    in property <string> label;
+    // The value as a screen reader says it, such as a time.
+    in property <string> spoken;
+    // The value also moves by itself. It is then told only when the keyboard comes here or moves it.
+    in property <bool> moves;
+    out property <bool> keyboard-focused: keys.has-focus;
+    property <string> said;
+    out property <bool> dragging: touch.pressed;
+    out property <bool> has-hover: touch.has-hover;
+    out property <float> hover-part: max(0, min(1, touch.mouse-x / max(1px, touch.width)));
+    callback changed(float);
+    callback released(float);
+    property <float> part: root.maximum == root.minimum ? 0 : max(0, min(1, (root.value - root.minimum) / (root.maximum - root.minimum)));
+    property <float> mark-part: root.maximum == root.minimum ? 1 : max(0, min(1, (root.mark - root.minimum) / (root.maximum - root.minimum)));
+    function take(v: float) { root.value = max(root.minimum, min(root.maximum, v)); root.changed(root.value); if root.moves { root.said = root.spoken; } }
+    function point() { root.take(root.minimum + root.hover-part * (root.maximum - root.minimum)); }
+    height: 24px;
+    min-width: 60px;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.moves ? root.said : root.spoken != "" ? root.spoken : root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-enabled: root.enabled;
+    accessible-action-increment => { if root.enabled { root.take(root.value + root.step); root.released(root.value); } }
+    accessible-action-decrement => { if root.enabled { root.take(root.value - root.step); root.released(root.value); } }
+    accessible-action-set-value(value) => { if root.enabled && value.is-float() { root.take(value.to-float()); root.released(root.value); } }
+    Rectangle {
+        height: touch.has-hover || touch.pressed ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: Look.track;
+        animate height { duration: Look.quick; }
+        if root.part > root.mark-part: Rectangle { x: 0; width: parent.width * root.part; border-radius: parent.border-radius; background: Look.loud; }
+        Rectangle { x: 0; width: parent.width * min(root.part, root.mark-part); border-radius: parent.border-radius; background: Look.accent; }
+    }
+    if root.mark < root.maximum: Rectangle { x: root.mark-part * parent.width; width: 1px; height: 10px; background: Look.soft; }
+    Rectangle {
+        x: root.part * (parent.width - self.width);
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Look.ink;
+        opacity: root.knob || touch.has-hover || touch.pressed || keys.has-focus ? 1 : 0;
+        animate opacity { duration: Look.quick; }
+        FocusRing { x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; on: keys.has-focus; radius: 7px; }
+    }
+    keys := FocusScope {
+        focus-gained(reason) => {
+            Look.keyboard-row = root.list-row;
+            // Read the current time once. Playback ticks must not generate speech.
+            if root.moves { root.said = root.spoken; }
+        }
+        focus-lost(reason) => { Look.keyboard-row = -1; }
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.take(root.value - root.step); root.released(root.value); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.take(root.value + root.step); root.released(root.value); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        moved => { if self.pressed { root.point(); } }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { root.point(); }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up { root.released(root.value); }
+        }
+    }
+}
+
+export component Note inherits Text {
+    color: Look.soft;
+    font-size: 12px;
+    wrap: word-wrap;
+    visible: self.text != "";
+}
+export component Head inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    property <length> place: Look.seeking && Look.found == root.text ? words.absolute-position.y : -1px;
+    changed place => { if self.place >= 0px { Look.found-at = self.place; } }
+    min-height: 40px;
+    spacing: 8px;
+    if root.icon != "": Text { text: root.icon; font-family: Look.icon-font; accessible-role: none; font-size: 15px; color: Look.accent; vertical-alignment: bottom; }
+    words := Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: Look.accent;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: bottom;
+        accessible-role: AccessibleRole.text;
+    }
+}
+// Beside the text, or below it where the window is narrow. No height of its own here: it would
+// take the place of the one the text needs, and a full page would push the rows into each other.
+export component Field inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> detail;
+    accessible-role: groupbox;
+    accessible-label: root.text;
+    accessible-description: root.detail;
+    GridLayout {
+        spacing-horizontal: 10px;
+        spacing-vertical: 6px;
+        HorizontalLayout {
+            col: 0;
+            row: 0;
+            horizontal-stretch: 1;
+            spacing: 12px;
+            if root.icon != "": Text { width: 18px; text: root.icon; font-family: Look.icon-font; accessible-role: none; font-size: 16px; color: Look.soft; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                SettingLabel { accessible-role: none; text: root.text; }
+                if root.detail != "": Detail { accessible-role: none; text: root.detail; }
+            }
+        }
+        HorizontalLayout {
+            col: Look.narrow ? 0 : 1;
+            row: Look.narrow ? 1 : 0;
+            alignment: Look.narrow ? start : end;
+            padding-left: Look.narrow && root.icon != "" ? 30px : 0px;
+            VerticalLayout { alignment: center; HorizontalLayout { spacing: 6px; @children } }
+        }
+    }
+}
+// At the end of a page. The first click only asks.
+export component ResetPage inherits VerticalLayout {
+    in property <int> page;
+    callback confirmed();
+    property <bool> sure;
+    changed page => { root.sure = false; }
+    spacing: 12px;
+    padding-top: 14px;
+    Timer { interval: 5s; running: root.sure; triggered => { root.sure = false; } }
+    Rectangle { height: 1px; background: Look.line; }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { horizontal-stretch: 1; alignment: center; Note { text: T.settings-reset-hint; } }
+        VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "\u{e777}";
+                text: root.sure ? T.settings-reset-confirm : T.settings-reset;
+                primary: root.sure;
+                clicked => { if root.sure { root.confirmed(); } root.sure = !root.sure; }
+            }
+        }
+    }
+}
+// A number: roughly with the slider, exactly by typing it.
+export component Measure inherits HorizontalLayout {
+    in-out property <float> value;
+    in property <float> minimum;
+    in property <float> maximum;
+    // What can be typed may go further than the slider.
+    in property <float> most: root.maximum;
+    in property <float> step: 1;
+    // So many of the value are one of what is shown.
+    in property <float> per: 1;
+    in property <string> unit;
+    in property <string> label;
+    in property <length> slide: 150px;
+    in property <bool> enabled: true;
+    callback changed(float);
+    property <float> shown: root.value / root.per;
+    pure function text(value: float) -> string { "" + round(value * 100) / 100 }
+    function take(wanted: float) {
+        root.value = max(root.minimum, min(root.most, round(wanted / root.step) * root.step));
+        root.changed(root.value);
+    }
+    // What was typed, if it is a number.
+    function read() {
+        typed.running = false;
+        if number.text.is-float() && root.text(number.text.to-float()) != root.text(root.shown) {
+            // Finer than the steps of the slider, where the value has parts at all.
+            // Not with `? :`, which makes both sides whole when one of them is.
+            if root.step < 1 || root.per > 1 {
+                root.value = max(root.minimum, min(root.most, number.text.to-float() * root.per));
+            } else {
+                root.value = max(root.minimum, min(root.most, round(number.text.to-float())));
+            }
+            root.changed(root.value);
+        }
+    }
+    function show() { number.text = root.text(root.shown); }
+    changed shown => { if !number.has-focus || !typed.running { root.show(); } }
+    init => { root.show(); }
+    spacing: 10px;
+    VerticalLayout { alignment: center; GlassSlider { width: root.slide; knob: true; minimum: root.minimum; maximum: root.maximum; step: root.step; value <=> root.value; enabled: root.enabled; label: root.label; spoken: root.text(root.shown) + " " + root.unit; changed(value) => { root.take(value); } } }
+    VerticalLayout {
+        alignment: center;
+        number := TextField {
+            width: 78px;
+            label: root.label;
+            alignment: right;
+            suffix: root.unit;
+            enabled: root.enabled;
+            edited => { typed.running = true; typed.restart(); }
+            accepted => { root.read(); root.show(); }
+            stepped(by) => { root.read(); root.take(root.value + by * root.step); root.show(); }
+            changed has-focus => { if !self.has-focus { root.read(); root.show(); } }
+        }
+    }
+    // Without Return, too, once the typing rests.
+    typed := Timer { interval: 900ms; running: false; triggered => { root.read(); } }
+}
+// A number that is kept somewhere else as text. It is told once it rests.
+export component Amount inherits HorizontalLayout {
+    in property <string> stored;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> most: root.maximum;
+    in property <float> step: 1;
+    in property <string> unit;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback chosen(string);
+    property <float> value;
+    function show() { if !rest.running { root.value = root.stored.to-float(); } }
+    changed stored => { root.show(); }
+    init => { root.show(); }
+    Measure { minimum: root.minimum; maximum: root.maximum; most: root.most; step: root.step; unit: root.unit; label: root.label; enabled: root.enabled; value <=> root.value; changed(value) => { rest.running = true; rest.restart(); } }
+    rest := Timer { interval: 300ms; running: false; triggered => { self.running = false; root.chosen(root.value); } }
+}
+// Settings that belong together.
+export component Group inherits Rectangle {
+    background: Look.fill;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Look.line;
+    VerticalLayout { padding: 16px; padding-top: 12px; padding-bottom: 12px; spacing: 12px; @children }
+}
+export component Buttons inherits HorizontalLayout {
+    alignment: start;
+    spacing: 6px;
+    @children
+}
+export component Card inherits Rectangle {
+    in property <bool> chosen;
+    // Carried by the mouse, above the others.
+    in property <bool> lifted;
+    background: root.lifted ? Look.solid : root.chosen ? Look.fill-chosen : Look.fill;
+    border-radius: 10px;
+    border-width: root.chosen || root.lifted ? 1px : 0px;
+    drop-shadow-blur: root.lifted ? 18px : 0px;
+    drop-shadow-offset-y: root.lifted ? 6px : 0px;
+    drop-shadow-color: root.lifted ? #000000a0 : transparent;
+    border-color: Look.accent;
+    VerticalLayout { padding: 10px; spacing: 6px; @children }
+}
+// One of a few, side by side.
+export component Segments inherits Rectangle {
+    in property <[string]> names;
+    in property <int> chosen;
+    callback picked(int);
+    height: 38px;
+    border-radius: 10px;
+    background: Look.fill-chosen;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for name[index] in root.names: GlassButton {
+            size: 32px;
+            horizontal-stretch: 1;
+            text: name;
+            picks: true;
+            primary: root.chosen == index;
+            clicked => { root.picked(index); }
+        }
+    }
+}
+// Small equal places that fill a line before the next one begins.
+component Places inherits Rectangle {
+    in property <string> label;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    in property <int> count;
+    // From one place to the next. They share the whole line, or keep this distance.
+    in property <length> step: 32px;
+    in property <length> line: 34px;
+    in property <bool> spread: true;
+    property <int> columns: max(1, floor(self.width / root.step));
+    out property <length> cell: root.spread ? self.width / root.columns : root.step;
+    min-height: ceil(root.count / root.columns) * root.line;
+    public pure function left(index: int) -> length { mod(index, root.columns) * root.cell }
+    public pure function top(index: int) -> length { floor(index / root.columns) * root.line }
+    // The place at a point, as long as one of `count` is there.
+    public pure function place(x: length, y: length, count: int) -> int {
+        clamp(floor(y / root.line), 0, floor((count - 1) / root.columns)) * root.columns + clamp(floor(x / root.cell), 0, root.columns - 1)
+    }
+}
+export component MarkColors inherits Places {
+    in property <[color]> colors;
+    in property <int> icon;
+    in property <color> chosen;
+    callback picked(int, color);
+    count: root.colors.length;
+    label: T.settings-marks-colours-for-marks;
+    for paint[index] in root.colors: GlassButton {
+        x: root.left(index);
+        y: root.top(index);
+        width: root.cell;
+        size: 34px;
+        picks: true;
+        hint: Words.say(Paint.name(paint), T.language);
+        active: root.chosen == paint;
+        clicked => { root.picked(index, paint); }
+        MarkSign { paint: paint; icon: root.icon; size: 18px; }
+    }
+}
+export component MarkIcons inherits Places {
+    in property <[int]> icons;
+    in property <int> chosen;
+    in property <color> paint;
+    callback picked(int);
+    count: root.icons.length;
+    label: T.settings-marks-shapes-for-marks;
+    for icon[index] in root.icons: GlassButton {
+        x: root.left(index);
+        y: root.top(index);
+        width: root.cell;
+        size: 34px;
+        picks: true;
+        hint: Look.mark-shape(icon);
+        active: root.chosen == icon;
+        clicked => { root.picked(icon); }
+        MarkSign { paint: root.paint; icon: icon; size: 18px; }
+    }
+}
+// Places in the settings that are put in order by dragging. The others make room meanwhile.
+component Sorted inherits Places {
+    in property <int> length;
+    callback moved(int, int);
+    step: 46px;
+    line: 46px;
+    spread: false;
+    out property <int> carried: -1;
+    out property <int> target: -1;
+    // Where the one that is carried is now.
+    out property <length> at-x;
+    out property <length> at-y;
+    // The one that takes the keyboard with it.
+    in-out property <int> keyboard: -1;
+    public function pull(index: int, x: length, y: length) {
+        if root.carried != index {
+            root.carried = index;
+            root.at-x = root.left(index);
+            root.at-y = root.top(index);
+        }
+        // The mouse is told from the corner of what it carries, which moves along.
+        root.at-x = clamp(root.at-x + x, 0px, max(0px, root.width - 40px));
+        root.at-y = clamp(root.at-y + y, 0px, max(0px, root.height - 40px));
+        root.target = min(root.length - 1, root.place(root.at-x + 23px, root.at-y + 23px, root.length));
+    }
+    public function drop() {
+        if root.carried >= 0 && root.target != root.carried { root.moved(root.carried, root.target); }
+        root.carried = -1;
+        root.target = -1;
+    }
+    public function step-by(index: int, by: int) {
+        if index + by >= 0 && index + by < root.length {
+            root.moved(index, index + by);
+            root.keyboard = index + by;
+        }
+    }
+    public pure function now(index: int) -> int {
+        root.carried < 0 ? index : root.carried < index && index <= root.target ? index - 1 : root.target <= index && index < root.carried ? index + 1 : index
+    }
+}
+component Tile inherits GlassButton {
+    in property <bool> mine;
+    in property <bool> sliding;
+    in property <bool> keyboard;
+    callback keyboard-taken();
+    changed keyboard => { if self.keyboard { self.take-keyboard(); root.keyboard-taken(); } }
+    size: 40px;
+    width: 40px;
+    sorts: true;
+    animate x, y { duration: root.sliding && !root.mine ? Look.slide : 0ms; easing: ease-out; }
+    Rectangle {
+        border-radius: 8px;
+        border-width: root.mine ? 2px : 1px;
+        border-color: root.mine ? Look.accent : Look.line;
+        background: root.mine ? Look.solid : transparent;
+    }
+}
+// The colours that are offered, and behind them the button for another one.
+export component MarkColorTiles inherits Sorted {
+    in property <[color]> colors;
+    in property <int> most: 36;
+    callback picked(int);
+    callback add();
+    length: root.colors.length;
+    count: min(root.most, root.colors.length + 1);
+    label: T.settings-marks-colours-for-marks;
+    for paint[index] in root.colors: Tile {
+        mine: root.carried == index;
+        z: self.mine ? 1 : 0;
+        sliding: root.carried >= 0;
+        keyboard: root.keyboard == index;
+        keyboard-taken => { root.keyboard = -1; }
+        x: self.mine ? root.at-x : root.left(root.now(index));
+        y: self.mine ? root.at-y : root.top(root.now(index));
+        filled: true;
+        hint: Words.say(Paint.name(paint), T.language);
+        clicked => { root.picked(index); }
+        pulled(x, y) => { root.pull(index, x, y); }
+        let-go => { root.drop(); }
+        stepped(by) => { root.step-by(index, by); }
+        MarkSign { paint: paint; size: 20px; }
+    }
+    if root.colors.length < root.most: GlassButton {
+        x: root.left(root.colors.length);
+        y: root.top(root.colors.length);
+        size: 40px;
+        width: 40px;
+        icon: "\u{e710}";
+        icon-size: 14px;
+        hint: T.settings-marks-add-a-colour;
+        clicked => { root.add(); }
+        Rectangle { border-radius: 8px; border-width: 1px; border-color: Look.edge; }
+    }
+}
+// The shapes, with those that are hidden.
+export component MarkShapes inherits Sorted {
+    in property <[MarkShape]> shapes;
+    callback picked(int);
+    length: root.shapes.length;
+    count: root.shapes.length;
+    label: T.settings-marks-shapes-for-marks;
+    for shape[index] in root.shapes: Tile {
+        mine: root.carried == index;
+        z: self.mine ? 1 : 0;
+        sliding: root.carried >= 0;
+        keyboard: root.keyboard == index;
+        keyboard-taken => { root.keyboard = -1; }
+        x: self.mine ? root.at-x : root.left(root.now(index));
+        y: self.mine ? root.at-y : root.top(root.now(index));
+        filled: shape.shown;
+        picks: true;
+        active: shape.shown;
+        hint: shape.shown ? Look.mark-shape(shape.icon) : T.settings-marks-hidden-shape(Look.mark-shape(shape.icon));
+        clicked => { root.picked(index); }
+        pulled(x, y) => { root.pull(index, x, y); }
+        let-go => { root.drop(); }
+        stepped(by) => { root.step-by(index, by); }
+        MarkSign { paint: Look.ink; icon: shape.icon; size: 20px; stroke-width: 0px; opacity: shape.shown ? 1 : 0.3; }
+        if !shape.shown: Text { x: parent.width - self.width - 4px; y: 4px; text: "\u{ed1a}"; font-family: Look.icon-font; accessible-role: none; font-size: 10px; color: Look.soft; }
+    }
+}
+// Any colour: how strong and how light, and below it the hue.
+export component ColorArea inherits VerticalLayout {
+    in property <length> wide: 220px;
+    in property <length> tall: 120px;
+    in-out property <color> value;
+    callback chosen();
+    // Kept apart from the colour: black and grey have no hue to go back to.
+    property <float> hue;
+    property <float> strength;
+    property <float> light;
+    function read() {
+        root.hue = root.value.to-hsv().hue;
+        root.strength = root.value.to-hsv().saturation;
+        root.light = root.value.to-hsv().value;
+    }
+    init => { root.read(); }
+    // Another colour came from outside.
+    changed value => { if root.value != hsv(root.hue, root.strength, root.light) { root.read(); } }
+    function mix() { root.value = hsv(root.hue, root.strength, root.light); root.chosen(); }
+    spacing: 8px;
+    field := Rectangle {
+        width: root.wide;
+        height: root.tall;
+        border-radius: 8px;
+        clip: true;
+        background: hsv(root.hue, 1, 1);
+        Rectangle { background: @linear-gradient(90deg, white, transparent); }
+        Rectangle { background: @linear-gradient(180deg, transparent, black); }
+        Rectangle {
+            x: root.strength * parent.width - 7px;
+            y: (1 - root.light) * parent.height - 7px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 2px;
+            border-color: root.light > 0.6 && root.strength < 0.5 ? black : white;
+        }
+        field-touch := TouchArea {
+            function point() {
+                root.strength = clamp(self.mouse-x / self.width, 0, 1);
+                root.light = 1 - clamp(self.mouse-y / self.height, 0, 1);
+                root.mix();
+            }
+            mouse-cursor: crosshair;
+            moved => { if self.pressed { self.point(); } }
+            pointer-event(event) => { if event.kind == PointerEventKind.down { self.point(); } }
+        }
+    }
+    Rectangle {
+        width: root.wide;
+        height: 16px;
+        border-radius: 8px;
+        clip: true;
+        background: @linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+        Rectangle { x: root.hue / 360 * (parent.width - self.width); width: 5px; border-radius: 2px; background: white; border-width: 1px; border-color: black; }
+        TouchArea {
+            function point() { root.hue = clamp(self.mouse-x / self.width, 0, 1) * 359.9; root.mix(); }
+            mouse-cursor: pointer;
+            moved => { if self.pressed { self.point(); } }
+            pointer-event(event) => { if event.kind == PointerEventKind.down { self.point(); } }
+        }
+    }
+}
+// A colour as it is written. A whole number counts without Return, or a button pressed next would not know it.
+export component ColorNumber inherits TextField {
+    in-out property <color> value;
+    callback chosen();
+    // Typing ends a binding of the text.
+    property <color> shown: root.value;
+    function take(text: string) { if Paint.read(text, root.value) != root.value { root.value = Paint.read(text, root.value); root.chosen(); } }
+    init => { self.text = Paint.text(self.shown); }
+    changed shown => { self.text = Paint.text(self.shown); }
+    edited(text) => { root.take(text); }
+    accepted(text) => { root.take(text); self.text = Paint.text(root.value); }
+}
+// For the settings that unfold it: with a few usual colours beside it.
+component ColorPicker inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <color> value;
+    callback chosen();
+    spacing: 14px;
+    alignment: end;
+    ColorArea { value <=> root.value; chosen => { root.chosen(); } }
+    VerticalLayout {
+        spacing: 8px;
+        for line in [[#ffffff, #ffff00, #00ffff], [#00ff00, #ff8000, #000000]]: HorizontalLayout {
+            spacing: 8px;
+            for usual in line: GlassButton {
+                size: 32px;
+                hint: Words.say(Paint.name(usual), T.language);
+                picks: true;
+                active: root.value == usual;
+                clicked => { root.value = usual; root.chosen(); }
+                Rectangle {
+                    border-radius: 8px;
+                    border-width: root.value == usual ? 2px : 1px;
+                    border-color: root.value == usual ? Look.accent : Look.edge;
+                    background: usual;
+                }
+            }
+        }
+        ColorNumber { width: 112px; label: root.label; value <=> root.value; chosen => { root.chosen(); } }
+    }
+}
+// A colour in the settings, with the picker below it.
+export component ColorField inherits VerticalLayout {
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> enabled: true;
+    in-out property <color> value;
+    callback chosen();
+    property <bool> open;
+    spacing: 8px;
+    Field {
+        text: root.text;
+        detail: root.detail;
+        Rectangle { width: 28px; height: 28px; y: 4px; border-radius: 8px; border-width: 1px; border-color: Look.edge; background: root.value; }
+        GlassButton { width: 96px; text: Paint.text(root.value); hint: root.text; filled: true; opens: true; active: root.open; enabled: root.enabled; clicked => { root.open = !root.open; } }
+    }
+    if root.open && root.enabled: ColorPicker { label: root.text; value <=> root.value; chosen => { root.chosen(); } }
+}
+// Asks before anything is changed. It covers the window below the bar; only its buttons and Esc close it.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    // What is in it may take this much.
+    in property <length> wide: 300px;
+    in property <string> confirm;
+    // At the other end, or nothing.
+    in property <string> other;
+    in property <bool> other-enabled: true;
+    callback other-chosen();
+    callback confirmed();
+    callback cancelled();
+    background: #00000080;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    // What lies below gets neither the mouse nor its wheel.
+    TouchArea { scroll-event(event) => { accept } }
+    init => { start.focus(); }
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancelled(); return accept; }
+            reject
+        }
+        Rectangle {
+            width: min(root.width - 32px, root.wide + 40px);
+            height: min(root.height - 24px, sheet.preferred-height);
+            background: Look.solid;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: Look.edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000080;
+            // The keyboard goes round in here: before the first comes the last, and after the last the first.
+            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { last.take-keyboard(); } }
+            start := FocusScope { height: 0px; focus-on-click: false; }
+            sheet := VerticalLayout {
+                padding: 20px;
+                padding-top: 16px;
+                spacing: 14px;
+                Text { text: root.title; color: Look.ink; font-size: 15px; font-weight: 600; }
+                @children
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.other != "": GlassButton { icon: "\u{e74d}"; icon-size: 14px; hint: root.other; filled: true; enabled: root.other-enabled; clicked => { root.other-chosen(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    GlassButton { text: T.common-cancel; filled: true; clicked => { root.cancelled(); } }
+                    last := GlassButton { text: root.confirm; primary: true; clicked => { root.confirmed(); } }
+                }
+            }
+            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { start.focus(); } }
+        }
+    }
+}
+// Opens above the button that belongs to it, and is as high as what it holds.
+export component Popup inherits Rectangle {
+    in property <bool> open;
+    in property <string> title;
+    in property <length> wide: 480px;
+    // The middle of the button, and the lowest place the popup may reach.
+    in property <length> above;
+    in property <length> bottom;
+    in property <length> top: 52px;
+    // A round button beside the title, which stays while the rest scrolls.
+    in property <string> action;
+    in property <string> action-icon;
+    in property <string> action-keys;
+    in property <bool> action-enabled: true;
+    callback action-clicked();
+    callback closed();
+    public function take-keyboard() { close.take-keyboard(); }
+    // The next Tab goes to the first button.
+    public function take-start() { begin.focus(); }
+    // Not there while closed, so that the keyboard does not find it.
+    visible: self.opacity > 0;
+    opacity: self.open ? 1 : 0;
+    animate opacity { duration: Look.quick; }
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Glass {
+        property <length> away: root.open ? 0px : 8px;
+        animate away { duration: Look.quick; easing: ease-out; }
+        width: min(root.width - 32px, root.wide);
+        height: min(root.bottom - root.top, 52px + content.preferred-height);
+        x: max(16px, min(root.width - self.width - 16px, root.above - self.width / 2));
+        y: root.bottom - self.height + self.away;
+        TouchArea { scroll-event(event) => { accept } }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 52px;
+                padding: 8px;
+                padding-left: 18px;
+                begin := FocusScope { width: 0px; focus-on-click: false; }
+                Silent { accessible-role: none; text: root.title; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+                if root.action != "": VerticalLayout { alignment: center; GlassButton { icon: root.action-icon; icon-size: 13px; size: 30px; hint: root.action; keys-name: root.action-keys; primary: true; enabled: root.action-enabled && root.open; clicked => { root.action-clicked(); } } }
+                if root.action != "": Rectangle { width: 8px; }
+                close := GlassButton { icon: "\u{e711}"; icon-size: 12px; hint: T.common-close; clicked => { root.closed(); } }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                content := VerticalLayout { alignment: start; padding: 14px; padding-top: 0px; spacing: 10px; @children }
+            }
+        }
+    }
+}
+// Slides in from the right and leaves the control bar free.
+export component SidePanel inherits Rectangle {
+    in property <bool> open;
+    in property <string> title;
+    in property <length> space-below;
+    // The title was taken with the mouse and pulled away.
+    // Where its corner would be now, and where in the title the mouse is.
+    callback pulled(length, length, length, length);
+    out property <bool> title-pressed: title-area.pressed;
+    callback closed();
+    public function take-keyboard() { close.take-keyboard(); }
+    Glass {
+        width: min(root.width - 32px, 400px);
+        height: max(120px, root.height - 56px - root.space-below);
+        y: 52px;
+        x: root.open ? root.width - self.width - 16px : root.width + 4px;
+        // The dock command can focus Close before the first animation frame.
+        visible: root.open || self.x < root.width + 4px;
+        animate x { duration: Look.slide; easing: ease-out-quart; }
+        accessible-role: groupbox;
+        accessible-label: root.title;
+        TouchArea { scroll-event(event) => { accept } }
+        VerticalLayout {
+            title-area := TouchArea {
+                property <bool> gone;
+                mouse-cursor: self.pressed ? grabbing : grab;
+                pointer-event(event) => { if event.kind == PointerEventKind.down { self.gone = false; } }
+                moved => {
+                    if self.pressed && !self.gone && (abs((self.mouse-x - self.pressed-x) / 1px) > 12 || abs((self.mouse-y - self.pressed-y) / 1px) > 12) {
+                        self.gone = true;
+                        root.pulled(self.absolute-position.x + self.mouse-x - self.pressed-x, self.absolute-position.y + self.mouse-y - self.pressed-y, self.pressed-x, self.pressed-y);
+                    }
+                }
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 18px;
+                    Silent { accessible-role: none; text: root.title; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
+                    close := GlassButton { icon: "\u{e711}"; hint: T.common-close; clicked => { root.closed(); } }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout { alignment: start; padding: 14px; padding-top: 4px; spacing: 10px; @children }
+            }
+        }
+    }
+}
