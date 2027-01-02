@@ -21,6 +21,7 @@ pub(crate) struct Look {
     /// The bar of the player stands for the title bar of Windows.
     pub(super) one_bar: bool,
     pub(super) updates: bool,
+    pub(super) update_interval: usize,
     /// Also versions that are still being tried.
     pub(super) beta: bool,
     /// What the player offers for marks.
@@ -208,6 +209,7 @@ impl Default for Look {
             playlist_loop: false,
             one_bar: true,
             updates: true,
+            update_interval: crate::updates::DEFAULT_INTERVAL,
             // Whoever has one of them wants the next one.
             beta: crate::updates::Version::own().is_beta(),
             marks: MarkChoices::default(),
@@ -263,6 +265,10 @@ impl Look {
             playlist_loop: flag("playlist_loop", value["repeat"] == "list"),
             one_bar: flag("own_title_bar", usual.one_bar),
             updates: flag("look_for_updates", usual.updates),
+            update_interval: crate::updates::INTERVALS
+                .iter()
+                .position(|minutes| value["update_interval_minutes"] == *minutes)
+                .unwrap_or(usual.update_interval),
             beta: flag("beta_updates", usual.beta),
             marks: MarkChoices::read(&value["marks"]),
             sound_output: part("id").zip(part("name")),
@@ -296,6 +302,7 @@ impl Look {
             // Under "one_bar" older builds saved "off" although nobody had chosen it.
             "own_title_bar": self.one_bar,
             "look_for_updates": self.updates,
+            "update_interval_minutes": crate::updates::INTERVALS[self.update_interval],
             "beta_updates": self.beta,
             "marks": self.marks.write(),
             "sound_output": output,

@@ -25,6 +25,7 @@ export component SettingsWindow inherits Window {
     in property <string> update-version;
     in property <string> update-message;
     in-out property <bool> look-for-updates: true;
+    in-out property <int> update-interval: 5;
     callback update-look-requested(bool);
     in-out property <bool> beta-updates;
     callback update-beta-chosen();
@@ -642,6 +643,7 @@ export component SettingsWindow inherits Window {
                             current: root.update-current; message: root.update-message;
                             state: root.update-state; available-version: root.update-version;
                             automatic <=> root.look-for-updates;
+                            interval-index <=> root.update-interval;
                             beta <=> root.beta-updates;
                             check => { root.update-look-requested(true); }
                             changed-settings => { root.interface-changed(); }

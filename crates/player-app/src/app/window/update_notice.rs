@@ -1,7 +1,7 @@
 //! Tells about a new version, fetches it when the user wants it, and asks when to start again.
 //! The network waits on a thread of its own.
 use super::*;
-use crate::updates::{Problem, Update, Updates, Version, restart_with};
+use crate::updates::{Phase, Problem, Progress, Update, Updates, Version, restart_with};
 use crate::words::key;
 use std::sync::{Arc, Mutex};
 
@@ -13,10 +13,62 @@ const READY: i32 = 3;
 
 enum Told {
     Looked(Result<Option<Update>, Problem>),
-    Part(f32),
+    Part(Progress),
     Fetched(Result<Version, Problem>),
 }
 type Sender = Rc<dyn Fn(Box<dyn FnOnce(&dyn Fn(Told)) + Send>)>;
+
+// Use decimal units like the file details panel. Keep a pair of bytes and units
+// together when the surrounding text is right-to-left.
+fn amount(bytes: u64) -> String {
+    match bytes {
+        0..1000 => format!("{bytes} B"),
+        1000..1_000_000 => format!("{:.1} KB", bytes as f64 / 1_000.0),
+        1_000_000..1_000_000_000 => format!("{:.2} MB", bytes as f64 / 1_000_000.0),
+        _ => format!("{:.2} GB", bytes as f64 / 1_000_000_000.0),
+    }
+}
+
+fn remaining(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    let seconds = seconds % 60;
+    if minutes >= 60 {
+        format!("{}:{:02}:{seconds:02}", minutes / 60, minutes % 60)
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+pub(super) fn display_progress(window: &PlayerWindow, progress: Progress) {
+    window.set_update_phase(match progress.phase {
+        Phase::Downloading => 1,
+        Phase::Resuming => 2,
+        Phase::Verifying => 3,
+    });
+    window.set_update_part(progress.fraction());
+    window.set_update_amount(
+        format!(
+            "\u{2066}{} / {}\u{2069}",
+            amount(progress.bytes),
+            amount(progress.total)
+        )
+        .into(),
+    );
+    let rate = progress.bytes_per_second;
+    window.set_update_speed(if rate > 0 {
+        amount(rate).into()
+    } else {
+        Default::default()
+    });
+    window.set_update_eta(
+        progress
+            .seconds_left()
+            .map(remaining)
+            .unwrap_or_default()
+            .into(),
+    );
+    window.invoke_update_received();
+}
 
 fn changes(update: &Update) -> Vec<crate::generated_ui::UpdateChange> {
     let rows = update.changes.iter().map(|change| {
@@ -45,15 +97,19 @@ pub(in crate::app) fn install(
         return;
     };
     window.set_update_possible(true);
-    let told = Arc::new(Mutex::new(Vec::new()));
+    // Checking and fetching are mutually exclusive. Keep the latest snapshot and
+    // queue at most one wake-up, even if the window is busy rendering video.
+    let told = Arc::new(Mutex::new(None));
     let send: Sender = {
         let (weak, told) = (window.as_weak(), told.clone());
         Rc::new(move |work| {
             let (weak, told) = (weak.clone(), told.clone());
             std::thread::spawn(move || {
                 work(&|news| {
-                    told.lock().unwrap_or_else(|e| e.into_inner()).push(news);
-                    let _ = weak.upgrade_in_event_loop(|window| window.invoke_update_told());
+                    let previous = told.lock().unwrap_or_else(|e| e.into_inner()).replace(news);
+                    if previous.is_none() {
+                        let _ = weak.upgrade_in_event_loop(|window| window.invoke_update_told());
+                    }
                 });
             });
         })
@@ -69,9 +125,20 @@ pub(in crate::app) fn install(
         asked.clone(),
     );
     window.on_update_look_requested(move |button| {
-        let Some(window) = weak.upgrade().filter(|w| !w.get_update_busy()) else {
+        let Some(window) = weak.upgrade() else { return };
+        if window.get_update_busy() {
+            if button && window.get_update_state() == FETCHING {
+                show(&window, true);
+            }
             return;
-        };
+        }
+        if !button
+            && (!window.get_look_for_updates()
+                || window.get_update_state() != NOTHING
+                || !own.due(window.get_update_interval()))
+        {
+            return;
+        }
         by_hand.set(button);
         if window.get_update_state() != NOTHING {
             // It is known already.
@@ -81,7 +148,11 @@ pub(in crate::app) fn install(
         window.set_update_busy(true);
         window.set_update_message("".into());
         let (own, beta) = (own.clone(), window.get_beta_updates());
-        sending(Box::new(move |tell| tell(Told::Looked(own.look(beta)))));
+        sending(Box::new(move |tell| {
+            let result = own.look(beta);
+            own.checked(result.is_ok());
+            tell(Told::Looked(result));
+        }));
     });
     let (weak, own, wanted, sending) = (
         window.as_weak(),
@@ -98,6 +169,11 @@ pub(in crate::app) fn install(
         }
         window.set_update_busy(true);
         window.set_update_part(0.0);
+        window.set_update_phase(0);
+        window.set_update_amount(Default::default());
+        window.set_update_speed(Default::default());
+        window.set_update_eta(Default::default());
+        window.invoke_update_received();
         window.set_update_message("".into());
         window.set_update_state(FETCHING);
         let own = own.clone();
@@ -136,14 +212,14 @@ pub(in crate::app) fn install(
     window.on_update_told(move || {
         let Some(window) = weak.upgrade() else { return };
         let news = std::mem::take(&mut *told.lock().unwrap_or_else(|e| e.into_inner()));
-        for news in news {
+        if let Some(news) = news {
             match news {
-                Told::Part(part) => window.set_update_part(part),
+                Told::Part(part) => display_progress(&window, part),
                 Told::Looked(Ok(Some(update))) => {
                     window.set_update_busy(false);
                     // One that did not start here is not offered again, only on request.
                     if !asked.get() && own.refused(update.version) {
-                        continue;
+                        return;
                     }
                     let rows = changes(&update);
                     window.set_update_changes(slint::ModelRc::new(slint::VecModel::from(rows)));
@@ -172,6 +248,7 @@ pub(in crate::app) fn install(
                     window.set_update_busy(false);
                     window.set_update_state(FOUND);
                     window.set_update_message(problem.sentence().into());
+                    window.set_update_strip(!window.get_update_panel_open());
                 }
             }
         }
@@ -181,13 +258,16 @@ pub(in crate::app) fn install(
     let weak = window.as_weak();
     slint::Timer::single_shot(Duration::from_secs(2), move || {
         updates.started();
-        let Some(window) = weak.upgrade() else { return };
-        if window.get_look_for_updates() && updates.due() {
-            slint::Timer::single_shot(Duration::from_secs(6), move || {
+        slint::Timer::single_shot(Duration::from_secs(6), move || {
+            if let Some(window) = weak.upgrade() {
                 window.invoke_update_look_requested(false);
-            });
-        }
+            }
+        });
     });
+}
+
+pub(super) fn deciding(window: &PlayerWindow) -> bool {
+    window.get_update_panel_open() && window.get_update_state() == FOUND
 }
 
 /// Opens the panel, or only a small notice while a film runs.

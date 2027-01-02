@@ -11,6 +11,7 @@ pub(in crate::app) struct WindowSettings {
     pub(in crate::app) notice: Option<String>,
     pub(in crate::app) minimized: Option<bool>,
     pub(super) attempted_session: Option<SessionId>,
+    update_pause: Option<SessionId>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +25,51 @@ impl State {
         self.window_settings.minimized = minimized;
         if new_cycle || minimized == Some(false) {
             self.window_settings.attempted_session = None;
+        }
+    }
+
+    // Pause only for the decision. A banner or a download never holds playback.
+    pub(super) fn update_dialog_pause(&mut self, deciding: bool) {
+        let session = SessionId(self.delivery.accepted_key().session);
+        if !self.ready()
+            || self
+                .snapshot
+                .as_ref()
+                .is_none_or(|s| s.session != session || s.ended)
+            || self
+                .active
+                .as_ref()
+                .is_some_and(|a| a.closing || a.session != session)
+            || (self.window_settings.minimized == Some(true)
+                && self
+                    .window_settings
+                    .committed
+                    .unwrap_or_default()
+                    .pause_when_minimized)
+        {
+            self.window_settings.update_pause = None;
+            return;
+        }
+        if deciding {
+            if !self.paused()
+                && let Some(request) = self.queue(LiveAction::Pause)
+            {
+                self.desired_paused = true;
+                self.play_request = Some(request);
+                self.window_settings.update_pause = Some(session);
+                self.consume_manual_eos();
+            }
+        } else if let Some(held) = self.window_settings.update_pause.take()
+            && held == session
+            && self.paused()
+        {
+            if let Some(request) = self.queue(LiveAction::Play) {
+                self.desired_paused = false;
+                self.play_request = Some(request);
+                self.note_window_transport_admitted(false);
+            } else {
+                self.window_settings.update_pause = Some(held);
+            }
         }
     }
 
@@ -60,6 +106,7 @@ impl State {
     }
 
     pub(in crate::app) fn note_window_transport_admitted(&mut self, paused: bool) {
+        self.window_settings.update_pause = None;
         if !paused {
             self.window_settings.attempted_session = None;
         } else if self.window_settings.minimized == Some(true) {

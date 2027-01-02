@@ -70,6 +70,7 @@ fn links() -> Vec<Link> {
         get_language_index set_language_index
         get_beta_updates set_beta_updates
         get_look_for_updates set_look_for_updates
+        get_update_interval set_update_interval
         get_one_bar set_one_bar
         get_pause_when_minimized set_pause_when_minimized
         get_picture_index set_picture_index

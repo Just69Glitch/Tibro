@@ -779,6 +779,8 @@ component SettingLabel inherits Silent {
 export component GlassSwitch inherits Rectangle {
     in property <int> list-row: -1;
     in-out property <bool> checked;
+    in property <bool> inverted;
+    private property <bool> on: root.checked != root.inverted;
     in property <bool> enabled: true;
     in property <string> text;
     // Smaller, below the name.
@@ -792,7 +794,7 @@ export component GlassSwitch inherits Rectangle {
     accessible-label: root.label;
     accessible-description: root.detail;
     accessible-checkable: true;
-    accessible-checked: root.checked;
+    accessible-checked: root.on;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.flip(); } }
     HorizontalLayout {
@@ -811,14 +813,14 @@ export component GlassSwitch inherits Rectangle {
                 width: 38px;
                 height: 22px;
                 border-radius: 11px;
-                background: root.checked ? Look.accent : Look.track;
+                background: root.on ? Look.accent : Look.track;
                 animate background { duration: Look.quick; }
                 Rectangle {
-                    x: root.checked ? 19px : 3px;
+                    x: root.on ? 19px : 3px;
                     width: 16px;
                     height: 16px;
                     border-radius: 8px;
-                    background: root.checked ? Look.accent-ink : Look.ink;
+                    background: root.on ? Look.accent-ink : Look.ink;
                     animate x { duration: Look.quick; easing: ease-out; }
                 }
                 FocusRing { x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; on: keys.has-focus; radius: 14px; }
@@ -1690,6 +1692,11 @@ export component Popup inherits Rectangle {
     in property <string> accept-text;
     in property <string> dismiss-text;
     in property <float> decision-progress: -1;
+    in property <string> progress-label;
+    in property <string> progress-amount;
+    in property <int> progress-percent;
+    in property <string> progress-speed;
+    in property <string> progress-time;
     callback accepted();
     callback closed();
     public function take-keyboard() { heading.take-keyboard(); }
@@ -1705,7 +1712,7 @@ export component Popup inherits Rectangle {
         property <length> away: root.open ? 0px : 8px;
         animate away { duration: Look.quick; easing: ease-out; }
         width: min(root.width - 32px, root.wide);
-        height: min(root.bottom - root.top, 44px + content.preferred-height + (root.decision-icon != "" ? 52px : 0px));
+        height: min(root.bottom - root.top, 44px + content.preferred-height + (root.decision-progress >= 0 ? 78px : 0px) + (root.decision-icon != "" ? 52px : 0px));
         x: max(16px, min(root.width - self.width - 16px, root.above - self.width / 2));
         y: root.bottom - self.height + self.away;
         PromptFrame { panel: true; icon: root.decision-icon; progress: root.opacity; }
@@ -1720,6 +1727,36 @@ export component Popup inherits Rectangle {
                 action-clicked => { root.action-clicked(); }
                 closed => { root.closed(); }
             }
+            if root.decision-progress >= 0: VerticalLayout {
+                height: 78px;
+                padding-left: 15px; padding-right: 15px; padding-top: 7px; padding-bottom: 6px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Label { text: root.progress-label; font-weight: 600; horizontal-stretch: 1; accessible-live-region: AccessibleLiveness.polite; }
+                    Label { text: root.progress-percent + "%"; font-weight: 600; color: Look.accent; }
+                }
+                Rectangle {
+                    height: 6px; border-radius: 3px; background: Look.edge;
+                    accessible-role: progress-indicator;
+                    accessible-label: root.progress-label;
+                    accessible-value: root.progress-percent;
+                    accessible-value-minimum: 0;
+                    accessible-value-maximum: 100;
+                    Rectangle {
+                        width: parent.width * clamp(root.decision-progress, 0, 1);
+                        x: T.rtl ? parent.width - self.width : 0px;
+                        border-radius: 3px; background: Look.accent;
+                        animate width { duration: Look.quick; easing: ease-out; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Label { text: root.progress-amount; font-size: 12px; horizontal-stretch: 1; color: Look.soft; }
+                    Label { text: root.progress-speed; font-size: 12px; }
+                    Label { text: root.progress-time; font-size: 12px; color: Look.soft; }
+                }
+            }
             ScrollView {
                 vertical-stretch: 1;
                 content := VerticalLayout { alignment: start; padding: 14px; padding-top: 10px; spacing: 8px; @children }
@@ -1731,23 +1768,7 @@ export component Popup inherits Rectangle {
             alignment: end;
             padding: 9px;
             spacing: 8px;
-            if root.decision-progress >= 0: HorizontalLayout {
-                width: 250px;
-                spacing: 9px;
-                VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        height: 4px; border-radius: 2px; background: Look.edge;
-                        Rectangle {
-                            x: 0;
-                            width: parent.width * min(root.decision-progress, 1);
-                            border-radius: 2px;
-                            background: Look.accent;
-                        }
-                    }
-                }
-                Label { width: 48px; text: round(min(root.decision-progress, 1) * 100) + " %"; }
-            }
+
             PromptButton { text: root.dismiss-text; enabled: root.open; clicked => { root.closed(); } }
             if root.accept-text != "": PromptButton { text: root.accept-text; primary: true; enabled: root.open; clicked => { root.accepted(); } }
         }

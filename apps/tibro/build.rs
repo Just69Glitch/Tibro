@@ -75,7 +75,7 @@ fn version_info() -> Vec<u8> {
                     ("CompanyName", env!("CARGO_PKG_AUTHORS")),
                     ("FileDescription", "Tibro"),
                     ("FileVersion", version),
-                    ("InternalName", "tibro"),
+                    ("InternalName", "Tibro"),
                     ("OriginalFilename", "tibro.exe"),
                     ("ProductName", "Tibro"),
                     ("ProductVersion", version),

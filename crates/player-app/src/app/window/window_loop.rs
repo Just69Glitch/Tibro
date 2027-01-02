@@ -890,6 +890,7 @@ impl ControlPoll {
         state.playlist_loop = window.get_playlist_loop();
         state.playlist_finish_commands();
         self.dropped.start(state);
+        state.update_dialog_pause(update_notice::deciding(window));
     }
 
     /// Opens what waits, and passes changes on to the film.

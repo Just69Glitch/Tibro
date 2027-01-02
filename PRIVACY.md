@@ -38,7 +38,7 @@ Deleting this information does not delete or change your films.
 
 The app connects to the internet for two things only: updates, and the search for subtitles when you press "Search" or choose a result there. There is no crash report. The app opens files only: a file that merely lists web addresses is not played.
 
-**Updates.** Once a day the app asks GitHub whether there is a new version. GitHub receives your internet address and the version of the app, as with every connection, but nothing about you or your films. A new version is fetched from there only after you say yes. You can turn this off under Settings, About. GitHub has its own privacy policy. We see only how often a file was fetched.
+**Updates.** While open, the app checks GitHub for new versions at the interval you choose in Settings, About. The default is once a day. If a check fails, the app can retry after 30 minutes. GitHub receives your internet address and the version of the app, as with every connection, but nothing about you or your films. A new version is fetched from there only after you say yes. You can turn this off under Settings, About. GitHub has its own privacy policy. We see only how often a file was fetched.
 
 **Search for subtitles.** The search asks The Subtitle Database (https://thesubtitledb.org). It belongs to others and has its own privacy policy. It receives
 

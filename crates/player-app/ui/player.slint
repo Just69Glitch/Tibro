@@ -23,6 +23,40 @@ component Landing inherits VerticalLayout {
     Text { text: root.icon; font-family: Look.icon-font; accessible-role: none; font-size: 40px; color: Look.accent; horizontal-alignment: center; }
     Label { text: root.text; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
 }
+// Static light on the empty canvas. No animation clock or texture is
+// retained once a film is open, including the wait for its first frame.
+component Aurora inherits Rectangle {
+    accessible-role: none;
+    clip: true;
+    background: Look.light ? Look.solid : Look.solid.darker(0.3);
+    private property <color> dusk: Look.light ? #9989df : #7863c9;
+    private property <color> lagoon: Look.light ? #66c9c6 : #208f99;
+    private property <color> haze: Look.light ? #88afe6 : #3d67bf;
+    Rectangle {
+        width: max(parent.width * 1.06, parent.height * 1.4); height: self.width;
+        x: parent.width * 0.22 - self.width / 2; y: parent.height * 0.12 - self.height / 2;
+        background: @radial-gradient(circle, root.lagoon.with-alpha(0.37), root.lagoon.with-alpha(0.14) 35%, root.lagoon.with-alpha(0) 68%);
+    }
+    Rectangle {
+        width: max(parent.width * 1.12, parent.height * 1.4); height: self.width;
+        x: parent.width * 0.13 - self.width / 2; y: parent.height * 0.9 - self.height / 2;
+        background: @radial-gradient(circle, root.haze.with-alpha(0.35), root.haze.with-alpha(0.15) 33%, root.haze.with-alpha(0) 65%);
+    }
+    Rectangle {
+        width: max(parent.width * 1.16, parent.height * 1.4); height: self.width;
+        x: parent.width * 0.98 - self.width / 2; y: parent.height * 0.28 - self.height / 2;
+        background: @radial-gradient(circle, root.dusk.with-alpha(0.45), root.dusk.with-alpha(0.16) 34%, root.dusk.with-alpha(0) 65%);
+    }
+    Rectangle {
+        width: max(parent.width * 1.12, parent.height * 1.4); height: self.width;
+        x: parent.width * 0.81 - self.width / 2; y: parent.height * 1.07 - self.height / 2;
+        background: @radial-gradient(circle, Look.accent.with-alpha(0.30), Look.accent.with-alpha(0.12) 31%, Look.accent.with-alpha(0) 66%);
+    }
+    Rectangle {
+        background: @radial-gradient(circle, Look.solid.with-alpha(0.75), Look.solid.with-alpha(0.5) 27%, Look.solid.with-alpha(0) 68%);
+    }
+}
+
 export component PlayerWindow inherits Window {
     in property <string> application-title: "Tibro";
     title: application-title;
@@ -310,9 +344,32 @@ export component PlayerWindow inherits Window {
     // A new version: 0 none, 1 found, 2 being fetched, 3 waits for a new start.
     in-out property <bool> update-possible;
     in-out property <bool> look-for-updates: true;
+    in-out property <int> update-interval: 5;
+    Timer {
+        running: root.update-possible && root.look-for-updates && !root.update-busy && root.update-state == 0;
+        interval: 60s;
+        triggered => { root.update-look-requested(false); }
+    }
     in-out property <bool> update-busy;
     in-out property <int> update-state;
     in-out property <float> update-part;
+    in property <int> update-phase;
+    in property <string> update-amount;
+    in property <string> update-speed;
+    in property <string> update-eta;
+    private property <bool> update-stalled;
+    private property <bool> update-waiting: root.update-stalled && (root.update-phase == 1 || root.update-phase == 2);
+    private property <string> transfer-status: root.update-waiting ? T.update-waiting
+        : root.update-phase == 3 ? T.update-verifying : root.update-phase == 2 ? T.update-resuming
+        : root.update-phase == 1 ? T.update-downloading : T.update-preparing;
+    private property <int> transfer-percent: min(root.update-phase == 3 ? 100 : 99, floor(root.update-part * 100));
+    callback update-received();
+    update-received => {
+        root.update-stalled = false;
+        stalled.running = true;
+        stalled.restart();
+    }
+    stalled := Timer { running: false; interval: 4s; triggered => { self.stop(); root.update-stalled = true; } }
     in-out property <string> update-version;
     in-out property <string> update-message;
     in-out property <[UpdateChange]> update-changes;
@@ -659,6 +716,7 @@ export component PlayerWindow inherits Window {
     viewport := Rectangle {
         background: root.light && !root.has-media ? Look.solid : #000;
         clip: true;
+        if !root.has-media: Aurora { }
         fitted := Rectangle {
             // A film that has no picture yet is shown as a whole.
             property <int> way: root.video.height > 0 ? root.picture-index : 0;
@@ -715,7 +773,7 @@ export component PlayerWindow inherits Window {
             }
         }
 
-        if !root.has-media && !root.file-over: VerticalLayout {
+        if !root.has-media && !root.file-over && !root.update-panel-open: VerticalLayout {
             alignment: center;
             spacing: 14px;
             Text { text: "\u{e8b2}"; font-family: Look.icon-font; accessible-role: none; font-size: 52px; color: Look.accent; horizontal-alignment: center; }
@@ -949,7 +1007,7 @@ export component PlayerWindow inherits Window {
                 Label { accessible-live-region: AccessibleLiveness.polite; text: T.notices-nothing-saved; overflow: elide; accessible-role: text; }
             }
         }
-        if root.update-strip && root.update-state != 0 && root.update-state != 2 && !root.update-panel-open && root.controls-visible && root.continued-at <= 0 && root.notice == "" && !root.can-recover && !root.cannot-save: Glass {
+        if (root.update-strip || root.update-state == 2) && root.update-state != 0 && !root.update-panel-open && root.controls-visible && root.continued-at <= 0 && root.notice == "" && !root.can-recover && !root.cannot-save: Glass {
             x: (parent.width - self.width) / 2;
             y: 56px;
             width: min(parent.width - 2 * root.edge, update-text.preferred-width);
@@ -958,9 +1016,12 @@ export component PlayerWindow inherits Window {
                 padding-left: 16px;
                 padding-right: 6px;
                 spacing: 6px;
-                Label { accessible-live-region: AccessibleLiveness.polite; text: root.update-state == 3 ? T.update-update-ready : T.update-tibro-is-here(root.update-version); accessible-role: text; }
+                Label { accessible-live-region: AccessibleLiveness.polite; text: root.update-state == 3 ? T.update-update-ready
+                    : root.update-state == 2 ? root.transfer-status : root.update-message != "" ? T.update-interrupted
+                    : T.update-tibro-is-here(root.update-version); accessible-role: text; }
+                if root.update-state == 2: Label { text: root.transfer-percent + "%"; color: Look.accent; }
                 VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.common-show; clicked => { root.update-strip = false; root.update-panel-open = true; } } }
-                VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.update-later; clicked => { root.update-strip = false; } } }
+                if root.update-state != 2: VerticalLayout { alignment: center; GlassButton { size: 32px; text: T.update-later; clicked => { root.update-strip = false; } } }
             }
         }
         // ---- Panels
@@ -1109,6 +1170,12 @@ export component PlayerWindow inherits Window {
             bottom: viewport.popup-bottom;
             closed => { root.update-panel-open = false; root.focus-player(); }
             if root.update-state == 3: Note { text: T.update-ready-hint; }
+            if root.update-state == 1: GlassSwitch {
+                text: T.update-manual-only;
+                checked <=> root.look-for-updates;
+                inverted: true;
+                toggled => { root.interface-changed(); }
+            }
             if root.update-state == 1 || root.update-state == 2: Note { text: T.update-new-since; }
             if root.update-state == 1 || root.update-state == 2: VerticalLayout {
                 spacing: 10px;
@@ -1122,6 +1189,11 @@ export component PlayerWindow inherits Window {
             }
             if root.update-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.update-message, T.language); }
             decision-progress: root.update-state == 2 ? root.update-part : -1;
+            progress-label: root.transfer-status;
+            progress-amount: root.update-amount;
+            progress-percent: root.transfer-percent;
+            progress-speed: root.update-waiting || root.update-speed == "" ? "" : T.update-rate(root.update-speed);
+            progress-time: root.update-waiting || root.update-eta == "" ? "" : T.update-remaining(root.update-eta);
             decision-icon: root.update-state == 3 ? "\u{e73e}" : "\u{e896}";
             dismiss-text: root.update-state == 2 ? T.common-hide : T.update-later;
             accept-text: root.update-state == 1 ? T.update-update : root.update-state == 3 ? T.update-restart-now : "";

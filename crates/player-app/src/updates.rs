@@ -5,13 +5,15 @@
 //! Nobody but the owner of the key can write a list, and a file counts only if it is the one in it.
 #![forbid(unsafe_code)]
 
+mod transfer;
+pub(crate) use transfer::{Phase, Progress};
+
 use crate::words::key;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
     path::{Component, Path, PathBuf},
     time::Duration,
 };
@@ -29,6 +31,9 @@ const BETA_LIST: &str = "https://github.com/Just69Glitch/Tibro/releases/download
 const LIST_BYTES: u64 = 4 * 1024 * 1024;
 const FILE_BYTES: u64 = 256 * 1024 * 1024;
 const FILES: usize = 2000;
+/// About stores the duration in minutes, independently of the displayed order.
+pub(crate) const INTERVALS: [u64; 6] = [30, 60, 120, 300, 720, 1440];
+pub(crate) const DEFAULT_INTERVAL: usize = INTERVALS.len() - 1;
 /// Written last, so a folder without it is half a download.
 const READY: &str = "ready.json";
 const OLD: &str = "old-version";
@@ -117,6 +122,10 @@ fn harmless(path: &str) -> bool {
         && path.len() < 200
         && !path.contains(['\\', ':'])
         && path != READY
+        && !path
+            .split('/')
+            .next()
+            .is_some_and(|first| first.eq_ignore_ascii_case(".transfer"))
         && Path::new(path)
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
@@ -228,32 +237,7 @@ impl Updates {
         let only_https = !self.list.starts_with("http://127.0.0.1:");
         crate::online_subtitles::agent(only_https)
     }
-    fn fetch(&self, link: &str, limit: u64, into: &mut dyn Write) -> Result<(), Problem> {
-        let mut answer = (self.agent().get(link))
-            .config()
-            .timeout_global(Some(Duration::from_secs(1800)))
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .build()
-            .call()
-            .map_err(|_| Problem::Offline)?;
-        if !answer.status().is_success() {
-            return Err(Problem::Offline);
-        }
-        let mut body = answer.body_mut().as_reader().take(limit + 1);
-        let mut part = vec![0; 64 * 1024];
-        let mut length = 0;
-        loop {
-            let read = body.read(&mut part).map_err(|_| Problem::Offline)?;
-            length += read as u64;
-            if length > limit {
-                return Err(Problem::Untrusted);
-            }
-            if read == 0 {
-                return Ok(());
-            }
-            into.write_all(&part[..read]).map_err(|_| Problem::Disk)?;
-        }
-    }
+
     /// A newer version, if there is one. With `beta` also one that is still being tried.
     pub fn look(&self, beta: bool) -> Result<Option<Update>, Problem> {
         // A beta among the finished versions was put there by mistake.
@@ -291,34 +275,33 @@ impl Updates {
         };
         genuine().ok_or(Problem::Untrusted)
     }
-    /// Fetches what is missing and tells how far it is, from 0 to 1.
-    pub fn download(&self, update: &Update, mut tell: impl FnMut(f32)) -> Result<(), Problem> {
-        // Ask first, or the user waits for something that cannot be put in place.
+    /// Keep pending downloads separate from the files that can be installed.
+    pub fn download(&self, update: &Update, mut tell: impl FnMut(Progress)) -> Result<(), Problem> {
+        let disk = |_| Problem::Disk;
+        let work = self.waiting.join(".transfer");
+        fs::create_dir_all(&work).map_err(disk)?;
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(work.join("lock"))
+            .map_err(disk)?;
+        lock.try_lock().map_err(|_| Problem::Disk)?;
         let trial = self.program.join("update-trial");
         fs::write(&trial, b"").map_err(|_| Problem::NotAllowed)?;
         let _ = fs::remove_file(&trial);
-
         let missing = update.missing(&self.program);
-        let all = missing.iter().map(|item| item.length).sum::<u64>().max(1);
-        let disk = |_| Problem::Disk;
-        fs::create_dir_all(&self.waiting).map_err(disk)?;
-        let _ = fs::remove_file(self.waiting.join(READY));
-        let mut done = 0;
+        let all = missing.iter().map(|item| item.length).sum();
+        let mut meter = transfer::Meter::new(all, &mut tell);
+        if let Err(error) = fs::remove_file(self.waiting.join(READY))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(Problem::Disk);
+        }
         for item in &missing {
             let path = self.waiting.join(&item.path);
-            fs::create_dir_all(path.parent().unwrap_or(&self.waiting)).map_err(disk)?;
-            // What an interrupted download had already.
-            if !print(&path).is_ok_and(|print| print == item.print) {
-                let mut file = fs::File::create(&path).map_err(disk)?;
-                self.fetch(&item.link, item.length, &mut file)?;
-                file.sync_all().map_err(disk)?;
-                if !print(&path).is_ok_and(|print| print == item.print) {
-                    let _ = fs::remove_file(&path);
-                    return Err(Problem::Untrusted);
-                }
-            }
-            done += item.length;
-            tell(done as f32 / all as f32);
+            fs::create_dir_all(path.parent().ok_or(Problem::Disk)?).map_err(disk)?;
+            self.receive(item, &work, &mut meter)?;
         }
         let files: Vec<_> = (missing.iter())
             .map(|item| serde_json::json!({"path": item.path, "sha256": item.print}))
@@ -397,6 +380,13 @@ impl Updates {
     /// Before anything else of the player starts: puts a waiting version in place and starts it.
     /// True if this player has to end now.
     pub fn apply(&self, arguments: &[std::ffi::OsString]) -> bool {
+        #[cfg(windows)]
+        if let (Ok(version), Some(local)) = (
+            std::env::var("TIBRO_UPDATED"),
+            std::env::var_os("LOCALAPPDATA"),
+        ) {
+            self.remember_refresh(Path::new(&local), &version);
+        }
         let Some(version) = self.waiting() else {
             self.tidy();
             return false;
@@ -448,17 +438,101 @@ impl Updates {
     pub fn started(&self) {
         if std::env::var_os("TIBRO_UPDATED").is_some() {
             let _ = fs::create_dir_all(&self.waiting);
-            let _ = fs::write(self.waiting.join("started"), b"");
+            if fs::write(self.waiting.join("started"), b"").is_err() {
+                return;
+            }
+        }
+        #[cfg(windows)]
+        self.refresh_installation();
+    }
+
+    // Closing the window before the startup timer fires counts as a successful
+    // update. Remember the work now, but only run Setup after a healthy start.
+    #[cfg(windows)]
+    fn remember_refresh(&self, local: &Path, version: &str) {
+        if version == Version::own().to_string() && self.maintenance_tool(local).is_some() {
+            let _ = fs::create_dir_all(&self.waiting);
+            let _ = fs::write(self.waiting.join("refresh-installation"), version);
         }
     }
-    /// Once a day is enough. Notes that it was today.
-    pub fn due(&self) -> bool {
-        let note = self.waiting.join("looked");
-        let last = fs::metadata(&note).and_then(|data| data.modified());
-        let recent =
-            last.is_ok_and(|at| at.elapsed().is_ok_and(|t| t < Duration::from_secs(86_400)));
+
+    /// Setup owns the uninstall registration. Its versioned maintenance tool
+    /// checks the registered command again before touching either value.
+    #[cfg(windows)]
+    fn refresh_installation(&self) {
+        let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+            return;
+        };
+        let pending = self.waiting.join("refresh-installation");
+        let own = Version::own().to_string();
+        let updated = std::env::var("TIBRO_UPDATED").is_ok_and(|version| version == own);
+        if !updated && fs::read_to_string(&pending).ok().as_ref() != Some(&own) {
+            return;
+        }
+        let Some(helper) = self.maintenance_tool(Path::new(&local)) else {
+            return;
+        };
+        // Never block the window or the playback thread on Windows setup.
+        let _ = std::thread::Builder::new()
+            .name("tibro-installation".into())
+            .spawn(move || {
+                if std::process::Command::new(helper)
+                    .arg("/S")
+                    .status()
+                    .is_ok_and(|status| status.success())
+                {
+                    let _ = fs::remove_file(pending);
+                }
+            });
+    }
+
+    #[cfg(windows)]
+    fn maintenance_tool(&self, local: &Path) -> Option<PathBuf> {
+        let installed = local.join("Programs").join("Tibro");
+        let helper = installed.join("lib").join("TibroMaintenance.exe");
+        if !local.is_absolute()
+            || self.program != installed
+            || !installed.join("Uninstall.exe").is_file()
+        {
+            return None;
+        }
+        for path in [&installed, &installed.join("lib"), &helper] {
+            if fs::symlink_metadata(path).ok()?.file_type().is_symlink() {
+                return None;
+            }
+        }
+        helper.is_file().then_some(helper)
+    }
+
+    pub fn due(&self, interval: i32) -> bool {
+        self.due_at(interval, std::time::SystemTime::now())
+    }
+
+    fn due_at(&self, interval: i32, now: std::time::SystemTime) -> bool {
+        let recent = |name: &str, minutes: u64| {
+            fs::metadata(self.waiting.join(name))
+                .and_then(|data| data.modified())
+                .is_ok_and(|at| {
+                    now.duration_since(at)
+                        .is_ok_and(|age| age < Duration::from_secs(minutes * 60))
+                })
+        };
+        let minutes = INTERVALS
+            .get(interval as usize)
+            .copied()
+            .unwrap_or(INTERVALS[DEFAULT_INTERVAL]);
+        !recent("looked", minutes) && !recent("check-failed", 30)
+    }
+
+    pub fn checked(&self, success: bool) {
         let _ = fs::create_dir_all(&self.waiting);
-        !recent && fs::write(note, b"").is_ok()
+        let failed = self.waiting.join("check-failed");
+        if success {
+            let _ = fs::write(self.waiting.join("looked"), b"");
+            let _ = fs::remove_file(failed);
+        } else {
+            let _ = fs::write(failed, b"");
+        }
     }
     pub fn refused(&self, version: Version) -> bool {
         fs::read_to_string(self.waiting.join("refused"))

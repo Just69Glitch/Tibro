@@ -96,7 +96,7 @@ These are the areas we want to explore after the first release. The list has no 
 
 ## Updates and data
 
-The official portable build checks for updates and asks before installation. Settings → About lets you check manually, turn checks off or opt into beta versions. Your settings and playback history stay in `%LOCALAPPDATA%\Tibro`. Read the [privacy policy](PRIVACY.md) and [terms](TERMS.md).
+Official builds check for updates while Tibro is open and ask before installation. Settings → About lets you choose the interval, switch to manual checks or opt into beta versions. You can also switch to manual checks from an update offer. Your settings and playback history stay in `%LOCALAPPDATA%\Tibro`. Read the [privacy policy](PRIVACY.md) and [terms](TERMS.md).
 
 ## Build the player
 

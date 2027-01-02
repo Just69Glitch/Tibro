@@ -250,6 +250,7 @@ pub(in crate::app) fn install(
     window.set_playlist_loop(look.playlist_loop);
     window.set_one_bar(look.one_bar);
     window.set_look_for_updates(look.updates);
+    window.set_update_interval(look.update_interval as i32);
     window.set_beta_updates(look.beta);
     theme::load(directory);
     dress(window);
@@ -375,6 +376,10 @@ pub(in crate::app) fn install(
             look.playlist_loop = window.get_playlist_loop();
             look.one_bar = window.get_one_bar();
             look.updates = window.get_look_for_updates();
+            let index = window.get_update_interval() as usize;
+            if index < crate::updates::INTERVALS.len() {
+                look.update_interval = index;
+            }
             look.beta = window.get_beta_updates();
             look.subtitles = asked_subtitles(&window);
             look.tidy = window.get_cache_tidy();

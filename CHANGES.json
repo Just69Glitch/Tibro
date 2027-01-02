@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.1.2",
+    "date": "2027-01-02",
+    "en": [
+      "Choose how often Tibro checks for updates. Opening an update offer pauses playback until you accept or dismiss it.",
+      "Bring a soft aurora to the empty player in both light and dark themes.",
+      "Refresh the Windows version and uninstall choices after installed updates. Recognize the previous version’s known leftovers during setup.",
+      "Track update downloads by byte, with transfer speed, time remaining and a separate verification stage.",
+      "Resume interrupted downloads when the server supports it. Reopen progress from About after hiding it."
+    ],
+    "ar": [
+      "اختر الفاصل بين عمليات التحقق من التحديثات. يتوقف التشغيل مؤقتًا عند فتح عرض التحديث ويُستأنف عند قبوله أو إغلاقه.",
+      "استمتع بخلفية شفق هادئة قبل فتح الفيديو في المظهرين الفاتح والداكن.",
+      "تحديث رقم الإصدار وخيارات إزالة التثبيت في ويندوز بعد التحديث، والتعرّف على الملفات المتبقية من الإصدار السابق عند إعادة التثبيت.",
+      "تابع حجم البيانات المنزّلة وسرعة التنزيل والوقت المتبقي، ثم حالة التحقق من الملفات.",
+      "استأنف التنزيل بعد انقطاعه إذا كان الخادم يدعم ذلك، واعرض التقدم مجددًا من صفحة «حول»."
+    ]
+  },
+  {
     "version": "0.1.1",
     "date": "2027-01-02",
     "en": [

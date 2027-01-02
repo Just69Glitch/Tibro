@@ -1,5 +1,5 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Look, GlassButton, GlassSwitch, Head, Note, Label, Words } from "glass.slint";
+import { Look, GlassButton, GlassSwitch, Field, Choice, Head, Note, Label, Words } from "glass.slint";
 import { T, BuildInfo } from "texts.slint";
 
 component Surface inherits Rectangle {
@@ -44,6 +44,7 @@ export component AboutPage inherits VerticalLayout {
     // Player update state: idle, available, downloading or ready to install.
     in property <int> state;
     in-out property <bool> automatic;
+    in-out property <int> interval-index;
     in-out property <bool> beta;
     callback check();
     callback changed-settings();
@@ -104,14 +105,14 @@ export component AboutPage inherits VerticalLayout {
                 alignment: center;
                 GlassButton {
                     primary: true; size: 38px; icon: root.state == 0 ? "\u{e72c}" : "\u{e896}";
-                    text: summary.action; enabled: !root.busy; clicked => { root.check(); }
+                    text: summary.action; enabled: !root.busy || root.state == 2; clicked => { root.check(); }
                 }
             }
         }
         if Look.narrow && root.possible: GlassButton {
             primary: true; size: 38px; horizontal-stretch: 1;
             icon: root.state == 0 ? "\u{e72c}" : "\u{e896}";
-            text: summary.action; enabled: !root.busy; clicked => { root.check(); }
+            text: summary.action; enabled: !root.busy || root.state == 2; clicked => { root.check(); }
         }
         if root.status != "": HorizontalLayout {
             spacing: 8px;
@@ -133,6 +134,17 @@ export component AboutPage inherits VerticalLayout {
     if root.possible: Surface {
         GlassSwitch { text: T.settings-about-look-new-versions; detail: T.settings-about-look-new-versions-hint;
             checked <=> root.automatic; toggled => { root.changed-settings(); }
+        }
+        Field {
+            text: T.settings-about-frequency;
+            Choice {
+                label: T.settings-about-frequency;
+                width: 162px; enabled: root.automatic;
+                model: [T.settings-about-half-hour, T.settings-about-one-hour, T.settings-about-two-hours,
+                    T.settings-about-five-hours, T.settings-about-twelve-hours, T.settings-about-daily];
+                current-index <=> root.interval-index;
+                selected(value) => { root.changed-settings(); }
+            }
         }
         Divider {}
         GlassSwitch { text: T.settings-about-beta-versions-too; detail: T.settings-about-beta-versions-too-hint;
