@@ -153,6 +153,30 @@ fn same_owner(state: &State) -> bool {
                 .is_some_and(|bridge| Arc::ptr_eq(&expected, bridge.cache_owner_token()))
         })
 }
+/// Revalidate after pending shortcuts have run, even if the window still shows the old film.
+fn film_action(state: &mut State, expected: &str, forget: bool) {
+    let Some((session, source)) = state.processing_active() else {
+        return;
+    };
+    if session.0.to_string() != expected || state.prune_idle_admission().is_err() {
+        return;
+    }
+    if forget {
+        forget_saved(state, false);
+    } else {
+        let scope = ClearScope::Media(source.clone());
+        start(state, scope, 3);
+    }
+}
+fn forget_saved(state: &mut State, all: bool) {
+    let done = state.forget(all);
+    let notice = if done && forget_files(state, all) {
+        key::MESSAGES_STORAGE_FORGOTTEN
+    } else {
+        key::MESSAGES_STORAGE_DID_NOT_WORK_TRY
+    };
+    state.derived_clear_ui.notice = Some(notice.into());
+}
 pub(in crate::app) fn install_editor(
     window: &PlayerWindow,
     state: &Rc<RefCell<State>>,
@@ -160,6 +184,22 @@ pub(in crate::app) fn install_editor(
     applying: &Rc<Cell<bool>>,
     pending: &Pending,
 ) {
+    {
+        let state = state.clone();
+        let input = input.clone();
+        let pending = pending.clone();
+        let applying = applying.clone();
+        let weak = window.as_weak();
+        window.on_film_action_requested(move |session, forget| {
+            if applying.get() {
+                return;
+            }
+            let mut state = state.borrow_mut();
+            let results = pending.drain(&mut state, &input, true);
+            film_action(&mut state, &session, forget);
+            finish(&weak, &mut state, results);
+        });
+    }
     {
         let state = state.clone();
         let input = input.clone();
@@ -212,13 +252,7 @@ pub(in crate::app) fn install_editor(
             let mut state = state.borrow_mut();
             let results = pending.drain(&mut state, &input, true);
             if !state.shutdown {
-                let done = state.forget(all);
-                let notice = if done && forget_files(&mut state, all) {
-                    key::MESSAGES_STORAGE_FORGOTTEN
-                } else {
-                    key::MESSAGES_STORAGE_DID_NOT_WORK_TRY
-                };
-                state.derived_clear_ui.notice = Some(notice.into());
+                forget_saved(&mut state, all);
             }
             finish(&weak, &mut state, results);
         });

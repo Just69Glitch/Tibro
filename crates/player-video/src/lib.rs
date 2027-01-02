@@ -54,6 +54,9 @@ impl HeldGap {
         else {
             return;
         };
+        self.watch_pads(&input, &output);
+    }
+    fn watch_pads(&self, input: &gst::Pad, output: &gst::Pad) {
         self.0.lock().unwrap().output = output.downgrade();
         let held = self.0.clone();
         output.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
@@ -74,12 +77,24 @@ impl HeldGap {
                 gst::EventView::Gap(gap) => {
                     let (from, length) = gap.get();
                     if let Some(segment) = input.sticky_event::<gst::event::Segment>(0)
-                        && (segment.segment().downcast_ref::<gst::ClockTime>())
-                            .is_some_and(|s| s.clip(from, length.map(|l| from + l)).is_some())
+                        && let Some(time) = segment.segment().downcast_ref::<gst::ClockTime>()
+                        && time
+                            .clip(from, length.and_then(|l| from.checked_add(l)))
+                            .is_some()
                     {
+                        // Matroska can declare a gap from 4 to 16 s before sending
+                        // reordered pictures at 8 and 12 s. At an 11 s seek the
+                        // sink would finish preroll on the gap and wait for Play.
+                        // Another gap starting AFTER the target can overtake it
+                        // too. Retain the first for send()'s bounded fallback.
                         let mut held = this.0.lock().unwrap();
-                        held.gap
-                            .get_or_insert_with(|| (segment, event.clone(), Instant::now()));
+                        if !held.served {
+                            held.gap
+                                .get_or_insert_with(|| (segment, event.clone(), Instant::now()));
+                            if length.is_some() {
+                                return gst::PadProbeReturn::Drop;
+                            }
+                        }
                     }
                 }
                 _ => {}

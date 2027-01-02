@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
-import { Look, Colors, Glass, GlassButton, MarkSign, MarkShape, MarkColors, MarkIcons, Segments, Words, SettingName, GlassSlider, GlassSwitch, Label, Note, Field, Buttons, Card, Popup, SidePanel, Tip, Menu, MenuEntry, Paint, Choice, Measure, TextField, TopBar, BarButton } from "glass.slint";
-import { PlaylistBody, PlaylistDiagnosticRow, PlaylistWindow } from "playlist.slint";
+import { Look, Colors, Glass, GlassButton, MarkSign, MarkShape, MarkColors, MarkIcons, Segments, Words, SettingName, GlassSlider, GlassSwitch, Label, Note, Field, Buttons, Card, Popup, PromptFrame, PromptButton, SidePanel, Tip, Menu, MenuEntry, Paint, Choice, Measure, TextField, TopBar, BarButton } from "glass.slint";
+import { PlaylistBody, PlaylistDiagnosticRow, PlaylistPlayback, PlaylistWindow } from "playlist.slint";
 import { FilmWindow, FilmFact } from "film.slint";
 import { SettingsWindow, StorageRow, StorageFilm, ShortcutRow } from "settings.slint";
 import { T } from "texts.slint";
-export { FilmWindow, FilmFact, PlaylistDiagnosticRow, PlaylistWindow, SettingsWindow, StorageRow, StorageFilm, ShortcutRow, T, Words, Look, Paint, Colors, MarkShape }
+export { FilmWindow, FilmFact, PlaylistDiagnosticRow, PlaylistPlayback, PlaylistWindow, SettingsWindow, StorageRow, StorageFilm, ShortcutRow, T, Words, Look, Paint, Colors, MarkShape }
 
 export struct CaptionLayer { bitmap: image, left: float, top: float, w: float, h: float }
 export struct AudioTrackRow { label: string, detail: string, gain: float, muted: bool, enabled: bool }
@@ -67,6 +67,7 @@ export component PlayerWindow inherits Window {
     // Its files. No path: of all films that are gone.
     callback storage-film-delete-requested(string);
     callback forget-requested(bool);
+    callback film-action-requested(string, bool);
     in property <bool> cannot-save;
     callback cache-folder-dialog-requested();
     // Everything of one page as it was at first.
@@ -241,6 +242,11 @@ export component PlayerWindow inherits Window {
     property <bool> adjusting;
     in-out property <int> all-subtitles-font: 0;
     in-out property <bool> audio-panel-open: false;
+    property <bool> prepare-expanded: false;
+    property <bool> prepare-visible: root.processing-prompt-open || (root.prepare-expanded && (root.processing-can-prepare || root.processing-retry-enabled));
+    property <float> prepare-reveal: root.prepare-visible ? 1 : 0;
+    animate prepare-reveal { duration: root.prepare-visible ? Look.slide : Look.quick; easing: ease-out; }
+    changed audio-panel-open => { if !root.audio-panel-open { root.prepare-expanded = false; } }
     in-out property <bool> subtitle-panel-open: false;
     out property <float> fitted-width: fitted.width / 1px;
     out property <float> fitted-height: fitted.height / 1px;
@@ -255,13 +261,11 @@ export component PlayerWindow inherits Window {
     callback audio-volume-requested(int, float);
     callback audio-mute-requested(int);
     callback audio-enable-requested(int);
-    callback audio-solo-requested(int);
     callback audio-all-requested();
     callback audio-none-requested();
     callback audio-policy-reapply-requested();
     callback audio-policy-reset-override-requested();
     callback subtitle-layer-enable-requested(int);
-    callback subtitle-layer-solo-requested(int);
     callback subtitle-layer-retry-requested(int);
     callback subtitle-layer-remove-requested(int);
     callback subtitle-all-requested();
@@ -364,6 +368,7 @@ export component PlayerWindow inherits Window {
     in property <int> maximize-mouse;
     public function toggle-maximized() { root.maximized = !root.maximized; }
     callback window-drag-requested();
+    callback minimize-requested();
     callback window-menu-requested(length, length);
     no-frame: root.one-bar;
     resize-border-width: root.one-bar && !root.fullscreen && !root.maximized ? 6px : 0px;
@@ -410,6 +415,8 @@ export component PlayerWindow inherits Window {
     // 1 file gone, 2 drive gone, 3 did not open, 4 broke off
     in property <int> trouble;
     in property <string> playlist-current-key;
+    in property <PlaylistPlayback> playlist-playback;
+    in property <string> playlist-preparing;
     in property <int> playlist-count;
     in property <int> playlist-start;
     // 0 is the one of Windows, then those of `T.languages`.
@@ -752,9 +759,21 @@ export component PlayerWindow inherits Window {
                 dragged => { if root.one-bar && !root.fullscreen { root.window-drag-requested(); } }
                 double-clicked => { if root.one-bar && !root.fullscreen { root.toggle-maximized(); } }
                 menu(x, y) => { if root.one-bar { root.window-menu-requested(x, y); } }
-                BarButton { icon: "\u{e8e5}"; icon-size: 14px; hint: T.common-open-file; keys-name: root.key-names.open; clicked => { root.open-dialog-requested(); } }
-                BarButton { icon: "\u{e713}"; icon-size: 14px; hint: T.common-settings; keys-name: root.key-names.settings; opens: true; active: root.settings-apart; clicked => { root.settings-requested(!root.settings-apart); } }
-                if root.one-bar && !root.fullscreen: BarButton { icon: "\u{e921}"; hint: T.player-minimize; clicked => { root.minimized = true; } }
+                BarButton {
+                    drawing: "M2 18V6Q2 4 4 4H9L12 7H18Q20 7 20 9V10M2 18L5 11Q5.4 10 6.5 10H21Q22.5 10 22 11.5L19.5 18Q19 20 17 20H4Q2 20 2 18Z";
+                    hint: T.common-open-file;
+                    keys-name: root.key-names.open;
+                    clicked => { root.open-dialog-requested(); }
+                }
+                BarButton {
+                    drawing: "M2 7H6M12 7H22M2 17H12M18 17H22M12 7A3 3 0 1 1 6 7A3 3 0 1 1 12 7ZM18 17A3 3 0 1 1 12 17A3 3 0 1 1 18 17Z";
+                    hint: T.common-settings;
+                    keys-name: root.key-names.settings;
+                    opens: true;
+                    active: root.settings-apart;
+                    clicked => { root.settings-requested(!root.settings-apart); }
+                }
+                if root.one-bar && !root.fullscreen: BarButton { icon: "\u{e921}"; hint: T.player-minimize; clicked => { root.minimize-requested(); } }
                 if root.one-bar && !root.fullscreen: BarButton {
                     icon: root.maximized ? "\u{e923}" : "\u{e922}";
                     hint: root.maximized ? T.player-restore : T.player-maximize;
@@ -850,7 +869,7 @@ export component PlayerWindow inherits Window {
                         alignment: start;
                         spacing: 2px;
                         VerticalLayout { alignment: center; GlassButton { icon: root.master-muted ? "\u{e74f}" : "\u{e767}"; hint: root.master-muted ? T.common-sound-on : T.common-mute; keys-name: root.key-names.mute; clicked => { root.master-mute-requested(); } } }
-                        VerticalLayout { alignment: center; master-slider := GlassSlider { width: bar.roomy ? 110px : 60px; minimum: 0; maximum: 150; mark: 100; step: 5; value <=> root.master-gain; label: T.common-volume; spoken: round(root.master-gain) + " %"; changed(value) => { root.master-volume-requested(value); } } }
+                        VerticalLayout { alignment: center; master-slider := GlassSlider { width: bar.roomy ? 110px : 60px; minimum: 0; maximum: 150; mark: 100; wheel-enabled: true; step: 5; value <=> root.master-gain; label: T.common-volume; spoken: round(root.master-gain) + " %"; changed(value) => { root.master-volume-requested(value); } } }
                         if bar.roomy: Label { width: 46px; text: round(root.master-gain) + " %"; font-size: 12px; color: Look.soft; horizontal-alignment: center; }
                         VerticalLayout { alignment: center; audio-button := GlassButton { icon: "\u{e9e9}"; hint: T.common-audio-tracks; keys-name: root.key-names.audio; opens: true; active: root.audio-panel-open; clicked => { root.show-panel(1); } } }
                     }
@@ -948,6 +967,7 @@ export component PlayerWindow inherits Window {
         property <length> popup-bottom: self.height - root.edge - root.bar-height - 10px;
         speed := Popup {
             open: root.speed-panel-open;
+            icon: "\u{ec4a}";
             title: T.common-speed;
             wide: 216px;
             above: speed-button.absolute-position.x - viewport.absolute-position.x + speed-button.width / 2;
@@ -969,6 +989,7 @@ export component PlayerWindow inherits Window {
         }
         Popup {
             open: root.picture-panel-open;
+            icon: "\u{e9a6}";
             title: T.common-picture;
             wide: 216px;
             above: picture-button.absolute-position.x - viewport.absolute-position.x + picture-button.width / 2;
@@ -988,6 +1009,7 @@ export component PlayerWindow inherits Window {
         }
         Popup {
             open: root.loop-panel-open;
+            icon: "\u{e8ee}";
             title: T.loop-title;
             wide: 272px;
             above: loop-button.absolute-position.x - viewport.absolute-position.x + loop-button.width / 2;
@@ -1030,6 +1052,7 @@ export component PlayerWindow inherits Window {
         }
         marks-panel := Popup {
             open: root.marks-panel-open;
+            icon: "\u{e7c1}";
             title: T.common-chapters-and-marks;
             action: T.marks-set-mark-here;
             action-icon: "\u{e710}";
@@ -1040,7 +1063,7 @@ export component PlayerWindow inherits Window {
             above: marks-button.absolute-position.x - viewport.absolute-position.x + marks-button.width / 2;
             bottom: viewport.popup-bottom;
             closed => { root.marks-panel-open = false; root.mark-editing = -1; root.focus-player(); }
-            if root.chapters-edited: Buttons { GlassButton { text: T.marks-as-in-file; filled: true; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.chapters-restore-requested(); } } }
+            if root.chapters-edited: Buttons { GlassButton { text: T.marks-as-in-file; danger: true; filled: true; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.chapters-restore-requested(); } } }
             if root.marks.length == 0: Note { text: T.marks-no-chapters; }
             for mark[index] in root.marks: entry := VerticalLayout {
                 accessible-role: groupbox;
@@ -1056,7 +1079,7 @@ export component PlayerWindow inherits Window {
                     }
                     GlassButton { list-row: index; horizontal-stretch: 1; leading: true; text: (T.rtl ? "\u{200f}" : "\u{200e}") + mark.time + "   " + entry.shown; picks: true; active: root.mark-now == index; enabled: root.ready && root.marks-panel-open; clicked => { root.mark-seek-requested(index); root.wake(); } }
                     GlassButton { list-row: index; icon: "\u{e70f}"; hint: T.marks-change; opens: true; active: entry.open; enabled: root.marks-panel-open; clicked => { root.mark-editing = entry.open ? -1 : index; } }
-                    GlassButton { list-row: index; icon: "\u{e74d}"; hint: T.common-delete; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.mark-delete-requested(index); } }
+                    GlassButton { list-row: index; icon: "\u{e74d}"; danger: true; hint: T.common-delete; enabled: root.marks-panel-open; clicked => { root.mark-editing = -1; root.mark-delete-requested(index); } }
                 }
                 if entry.open: Card {
                     Segments {
@@ -1079,6 +1102,7 @@ export component PlayerWindow inherits Window {
         }
         Popup {
             open: root.update-panel-open;
+            icon: "\u{e895}";
             title: root.update-state == 3 ? T.update-update-ready : T.update-tibro-is-here(root.update-version);
             wide: 460px;
             above: viewport.width / 2;
@@ -1097,20 +1121,18 @@ export component PlayerWindow inherits Window {
                 }
             }
             if root.update-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.update-message, T.language); }
-            if root.update-state == 2: Rectangle {
-                height: 4px;
-                border-radius: 2px;
-                background: Look.edge;
-                Rectangle { x: 0; width: parent.width * root.update-part; border-radius: 2px; background: Look.accent; }
-            }
-            Buttons {
-                if root.update-state == 1: GlassButton { primary: true; text: T.update-update; enabled: root.update-panel-open; clicked => { root.update-fetch-requested(); } }
-                if root.update-state == 3: GlassButton { primary: true; text: T.update-restart-now; enabled: root.update-panel-open; clicked => { root.update-restart-requested(); } }
-                GlassButton { text: root.update-state == 2 ? T.common-hide : T.update-later; enabled: root.update-panel-open; clicked => { root.update-panel-open = false; root.focus-player(); } }
+            decision-progress: root.update-state == 2 ? root.update-part : -1;
+            decision-icon: root.update-state == 3 ? "\u{e73e}" : "\u{e896}";
+            dismiss-text: root.update-state == 2 ? T.common-hide : T.update-later;
+            accept-text: root.update-state == 1 ? T.update-update : root.update-state == 3 ? T.update-restart-now : "";
+            accepted => {
+                if root.update-state == 1 { root.update-fetch-requested(); }
+                else if root.update-state == 3 { root.update-restart-requested(); }
             }
         }
         audio-panel := Popup {
             open: root.audio-panel-open;
+            icon: "\u{e767}";
             title: T.common-audio-tracks;
             wide: 520px;
             above: audio-button.absolute-position.x - viewport.absolute-position.x + audio-button.width / 2;
@@ -1122,6 +1144,43 @@ export component PlayerWindow inherits Window {
                 GlassButton { text: T.common-all-off; enabled: root.ready; clicked => { root.audio-none-requested(); } }
                 GlassButton { text: T.audio-choose-automatically; enabled: root.ready && root.shared-controls-enabled; clicked => { root.audio-policy-reset-override-requested(); } }
                 Rectangle { horizontal-stretch: 1; }
+            }
+            if !root.processing-prompt-open && (root.processing-can-prepare || root.processing-retry-enabled): GlassButton {
+                text: T.audio-prepare-sound-advance;
+                opens: true;
+                active: root.prepare-expanded;
+                clicked => { root.prepare-expanded = !root.prepare-expanded; }
+            }
+            if root.prepare-visible || root.prepare-reveal > 0: Rectangle {
+                height: (prepare-body.preferred-height + 62px) * root.prepare-reveal;
+                opacity: root.prepare-reveal;
+                clip: true;
+                Rectangle {
+                    height: prepare-body.preferred-height + 62px;
+                    y: parent.height - self.height;
+                    PromptFrame { icon: "\u{e8d6}"; progress: root.prepare-reveal; }
+                    prepare-body := VerticalLayout {
+                        x: 5px; y: 5px;
+                        width: parent.width - 10px;
+                        height: self.preferred-height;
+                        padding: 13px;
+                        spacing: 6px;
+                        if root.processing-prompt-open: Label { text: T.audio-prepare-sound-advance; font-weight: 600; }
+                        Note { font-size: 13px; text: Words.say(root.processing-status, T.language); }
+                    }
+                    HorizontalLayout {
+                        y: parent.height - 43px;
+                        height: 34px;
+                        padding-right: 9px;
+                        spacing: 8px;
+                        alignment: end;
+                        if root.processing-prompt-open: PromptButton { text: T.audio-no; clicked => { root.processing-answer-requested(false, false); } }
+                        if root.processing-prompt-open: PromptButton { text: T.audio-always-until-closing; clicked => { root.processing-answer-requested(true, true); } }
+                        if root.processing-prompt-open: PromptButton { primary: true; text: T.audio-once; clicked => { root.processing-answer-requested(true, false); } }
+                        if !root.processing-prompt-open && root.processing-can-prepare: PromptButton { primary: true; text: T.common-prepare; clicked => { root.processing-prepare-requested(); } }
+                        if root.processing-retry-enabled: PromptButton { primary: true; text: T.common-try-again; clicked => { root.processing-retry-requested(); } }
+                    }
+                }
             }
             if root.audio-tracks.length == 0: Note { text: T.audio-no-sound; }
             for track[index] in root.audio-tracks: Card {
@@ -1138,28 +1197,15 @@ export component PlayerWindow inherits Window {
                         Label { text: name; color: track.enabled ? Look.ink : Look.soft; }
                         if track.detail != "": Label { text: track.detail; font-size: 11px; color: Look.soft; }
                     }
-                    VerticalLayout { alignment: center; GlassSlider { width: 130px; list-row: index; minimum: 0; maximum: 150; mark: 100; step: 5; value <=> track.gain; label: T.common-volume; spoken: round(track.gain) + " %"; changed(value) => { root.audio-volume-requested(index, value); } } }
+                    VerticalLayout { alignment: center; GlassSlider { width: 130px; list-row: index; minimum: 0; maximum: 150; mark: 100; wheel-enabled: true; step: 5; value <=> track.gain; label: T.common-volume; spoken: round(track.gain) + " %"; changed(value) => { root.audio-volume-requested(index, value); } } }
                     Label { width: 42px; text: round(track.gain) + " %"; font-size: 12px; color: Look.soft; horizontal-alignment: right; }
-                    VerticalLayout { alignment: center; GlassButton { list-row: index; text: T.common-only; hint: T.common-turn-others-off; clicked => { root.audio-solo-requested(index); } } }
                     GlassSwitch { list-row: index; label: name; checked <=> track.enabled; toggled => { root.audio-enable-requested(index); } }
-                }
-            }
-            if root.processing-prompt-open || root.processing-can-prepare || root.processing-retry-enabled: Card {
-                Label { text: T.audio-prepare-sound-advance; font-weight: 600; }
-                Note { text: Words.say(root.processing-status, T.language); }
-                HorizontalLayout {
-                    spacing: 6px;
-                    if root.processing-prompt-open: GlassButton { primary: true; text: T.audio-once; clicked => { root.processing-answer-requested(true, false); } }
-                    if root.processing-prompt-open: GlassButton { text: T.audio-always-until-closing; clicked => { root.processing-answer-requested(true, true); } }
-                    if root.processing-prompt-open: GlassButton { text: T.audio-no; clicked => { root.processing-answer-requested(false, false); } }
-                    if !root.processing-prompt-open && root.processing-can-prepare: GlassButton { text: T.common-prepare; clicked => { root.processing-prepare-requested(); } }
-                    if root.processing-retry-enabled: GlassButton { text: T.common-try-again; clicked => { root.processing-retry-requested(); } }
-                    Rectangle { horizontal-stretch: 1; }
                 }
             }
         }
         subtitle-panel := Popup {
             open: root.subtitle-panel-open;
+            icon: "\u{e7f0}";
             title: T.common-subtitles;
             above: subtitle-button.absolute-position.x - viewport.absolute-position.x + subtitle-button.width / 2;
             bottom: viewport.popup-bottom;
@@ -1212,10 +1258,9 @@ export component PlayerWindow inherits Window {
                         active: root.adjusting && root.subtitle-track-index == index + 1;
                         clicked => { if self.active { root.adjusting = false; } else { root.adjusting = true; root.subtitle-track-requested(index + 1); } }
                     }
-                    GlassButton { list-row: index; text: T.common-only; hint: T.common-turn-others-off; clicked => { root.subtitle-layer-solo-requested(index); } }
                     Rectangle { horizontal-stretch: 1; }
                     GlassButton { list-row: index; icon: "\u{e72c}"; hint: T.subtitles-load-again; clicked => { root.subtitle-layer-retry-requested(index); } }
-                    if layer.removable: GlassButton { list-row: index; icon: "\u{e74d}"; hint: T.common-remove; clicked => { root.subtitle-layer-remove-requested(index); } }
+                    if layer.removable: GlassButton { list-row: index; icon: "\u{e74d}"; danger: true; hint: T.common-remove; clicked => { root.subtitle-layer-remove-requested(index); } }
                 }
                 if layer.status != "": Note { text: Words.say(layer.status, T.language); }
                 if root.adjusting && root.subtitle-track-index == index + 1: VerticalLayout {
@@ -1240,13 +1285,14 @@ export component PlayerWindow inherits Window {
                     Field { text: T.subtitles-look-place; Choice { label: T.subtitles-look-place; width: 180px; model: [T.subtitles-look-as-in-file, T.subtitles-look-bottom, T.subtitles-look-middle, T.subtitles-look-top, T.subtitles-look-bottom-left, T.subtitles-look-bottom-right, T.subtitles-look-top-left, T.subtitles-look-top-right]; current-index <=> root.subtitle-place; selected(value) => { root.subtitle-place-requested(self.current-index); } } }
                     Field { text: T.subtitles-look-distance-from-edge; Measure { slide: 110px; minimum: 0; maximum: 300; step: 2; value <=> root.subtitle-height; label: T.subtitles-look-distance-from-edge; changed(value) => { root.subtitle-height-requested(value); } } }
                     Field { text: T.subtitles-look-distance-from-sides; Measure { slide: 110px; minimum: 0; maximum: 300; step: 2; value <=> root.subtitle-sides; label: T.subtitles-look-distance-from-sides; changed(value) => { root.subtitle-sides-requested(value); } } }
-                    Buttons { GlassButton { text: T.subtitles-look-reset-the-look; clicked => { root.subtitle-style-reset(); } } }
+                    Buttons { GlassButton { text: T.subtitles-look-reset-the-look; danger: true; clicked => { root.subtitle-style-reset(); } } }
                 }
             }
             if root.diagnostics-open || root.subtitle-layers.length == 0: Note { text: Words.say(root.subtitle-status, T.language); }
         }
         playlist-panel := SidePanel {
             open: root.playlist-panel-open;
+            icon: "\u{e8fd}";
             title: T.common-playlist;
             space-below: root.under-playlist;
             closed => { root.playlist-panel-requested(false); root.focus-player(); }
@@ -1255,6 +1301,8 @@ export component PlayerWindow inherits Window {
                 rows: root.playlist-rows;
                 enabled: root.playlist-controls-enabled;
                 current: root.playlist-current-key;
+                playback: root.playlist-panel-open ? root.playlist-playback : PlaylistPlayback.idle;
+                preparing: root.playlist-panel-open ? root.playlist-preparing : "";
                 count: root.playlist-count;
                 first: root.playlist-start;
                 add => { root.playlist-dialog-requested(); }

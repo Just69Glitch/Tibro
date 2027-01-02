@@ -4,11 +4,81 @@ import { T } from "texts.slint";
 
 export struct PlaylistDiagnosticRow { key: string, label: string, state: string, poster: image, length: string, facts: string, more: string }
 
+export enum PlaylistPlayback { idle, opening, playing, paused, finished, failed, missing, offline }
+
+// Only an active badge needs a timer. These bars show playback, never audio levels.
+component ActivityBadge inherits Rectangle {
+    in property <PlaylistPlayback> playback;
+    in property <bool> problem;
+    in property <bool> preparing;
+    property <bool> playing: root.playback == PlaylistPlayback.playing;
+    property <bool> opening: root.playback == PlaylistPlayback.opening;
+    property <int> beat;
+    Timer {
+        interval: 160ms;
+        running: !Look.reduced-motion && !root.problem && (root.playing || root.opening || root.preparing);
+        triggered => { root.beat = mod(root.beat + 1, 8); }
+    }
+    width: 21px;
+    height: 21px;
+    border-radius: 7px;
+    background: #0d111bee;
+    border-width: 1px;
+    border-color: root.problem ? #ff899480 : #ffffff26;
+    accessible-role: none;
+    if root.playing: Rectangle {
+        for bar[i] in [0, 3, 6]: Rectangle {
+            x: 5px + i * 4px;
+            property <int> step: mod(root.beat + bar, 8);
+            height: Look.reduced-motion ? (i == 1 ? 12px : i == 0 ? 6px : 9px) : 4px + 2px * abs(4 - self.step);
+            y: 16px - self.height;
+            width: 2.5px;
+            border-radius: 1px;
+            background: #ffda8a;
+            animate height { duration: Look.quick; easing: ease-in-out; }
+        }
+    }
+    if !root.playing: Text {
+        text: root.problem ? "\u{e7ba}" : root.opening ? "\u{e895}"
+            : root.playback == PlaylistPlayback.paused ? "\u{e769}"
+            : root.playback == PlaylistPlayback.finished ? "\u{e73e}" : "\u{e713}";
+        font-family: Look.icon-font; accessible-role: none;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.problem ? #ffabb1 : #ffda8a;
+    }
+    if root.preparing && !root.problem: Rectangle {
+        x: parent.width - 6px;
+        y: -1px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: #101521;
+        background: #8fe6ce;
+        opacity: Look.reduced-motion || root.beat < 4 ? 1 : 0.5;
+        animate opacity { duration: Look.quick; }
+    }
+    // A travelling line gives no impression of a measured percentage.
+    if root.opening: Rectangle {
+        x: -1px + (Look.reduced-motion ? 28px : abs(4 - root.beat) * 14px);
+        y: 39px;
+        height: 3px;
+        width: 23px;
+        background: #ffda8a;
+        border-radius: 1.5px;
+        animate x { duration: Look.reduced-motion ? 0ms : 160ms; }
+    }
+}
+
 // The list, in the panel of the player and in its own window.
 export component PlaylistBody inherits VerticalLayout {
     in property <[PlaylistDiagnosticRow]> rows;
     in property <bool> enabled;
     in property <string> current;
+    in property <PlaylistPlayback> playback;
+    in property <string> preparing;
     in property <int> count;
     in property <int> first;
     in property <bool> apart;
@@ -51,7 +121,7 @@ export component PlaylistBody inherits VerticalLayout {
         GlassButton { icon: "\u{e8ee}"; hint: root.loops ? T.loop-playlist-is-on : T.loop-playlist-is-off; keys-name: root.loop-keys; picks: true; active: root.loops; clicked => { root.loop-toggled(); } }
         GlassButton { text: "A–Z"; hint: T.playlist-sort-by-name; enabled: root.enabled; clicked => { root.sort(0); } }
         GlassButton { text: "Z–A"; hint: T.playlist-sort-name-backwards; enabled: root.enabled; clicked => { root.sort(1); } }
-        GlassButton { text: T.playlist-clear; enabled: root.enabled && root.count > 0; clicked => { root.clear(); } }
+        GlassButton { text: T.playlist-clear; danger: true; enabled: root.enabled && root.count > 0; clicked => { root.clear(); } }
         if !root.apart: GlassButton { icon: "\u{e8a7}"; hint: T.playlist-open-own-window; clicked => { root.take-apart(); } }
     }
     if root.count == 0: Note { text: T.playlist-empty; }
@@ -61,8 +131,21 @@ export component PlaylistBody inherits VerticalLayout {
         property <bool> mine: root.carrying && root.carried == index;
         z: self.mine ? 1 : 0;
         accessible-role: groupbox;
+        property <PlaylistPlayback> playback: row.key == root.current ? root.playback : PlaylistPlayback.idle;
+        property <bool> preparing: row.key != "" && row.key == root.preparing;
+        property <bool> problem: self.playback == PlaylistPlayback.failed || self.playback == PlaylistPlayback.missing || self.playback == PlaylistPlayback.offline
+            || (self.playback == PlaylistPlayback.idle && (row.state == "File gone" || row.state == "Drive gone" || row.state == "Metadata failed"));
+        property <string> activity: self.playback == PlaylistPlayback.playing ? T.player-playing
+            : self.playback == PlaylistPlayback.paused ? T.player-paused
+            : self.playback == PlaylistPlayback.opening ? T.playlist-opening
+            : self.playback == PlaylistPlayback.finished ? T.playlist-finished
+            : self.playback == PlaylistPlayback.failed ? T.playlist-playback-failed
+            : self.playback == PlaylistPlayback.missing || row.state == "File gone" ? T.playlist-file-gone
+            : self.playback == PlaylistPlayback.offline || row.state == "Drive gone" ? T.playlist-drive-not-connected
+            : row.state == "Metadata failed" ? T.playlist-cannot-be-read : "";
+        property <string> summary: self.activity + (self.preparing && !self.problem ? (self.activity == "" ? "" : " · ") + T.playlist-preparing : "");
         accessible-label: row.label;
-        accessible-description: row.key == root.current ? T.playlist-in-player-now : "";
+        accessible-description: touch.summary != "" ? touch.summary : row.key == root.current ? T.playlist-in-player-now : "";
         accessible-item-index: root.first + index;
         height: card.preferred-height;
         enabled: root.enabled;
@@ -119,9 +202,10 @@ export component PlaylistBody inherits VerticalLayout {
                         clip: true;
                         background: #00000050;
                         Image { accessible-role: none; width: parent.width; height: parent.height; source: row.poster; image-fit: cover; }
+                        if touch.summary != "": ActivityBadge { x: 4px; y: 4px; playback: touch.playback; problem: touch.problem; preparing: touch.preparing; }
                         if row.length != "": Rectangle {
                             x: parent.width - self.width - 3px;
-                            y: parent.height - self.height - 3px;
+                            y: parent.height - self.height - (touch.playback == PlaylistPlayback.opening ? 7px : 3px);
                             width: time.preferred-width + 8px;
                             height: 15px;
                             border-radius: 4px;
@@ -133,7 +217,12 @@ export component PlaylistBody inherits VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
                         Label { text: row.label; wrap: word-wrap; max-height: 34px; color: row.key == root.current ? Look.accent : Look.ink; }
-                        Label { text: row.state == "File gone" ? T.playlist-file-gone : row.state == "Drive gone" ? T.playlist-drive-not-connected : row.state == "Metadata failed" ? T.playlist-cannot-be-read : row.facts; font-size: 11px; color: Look.soft; }
+                        Label {
+                            text: touch.summary == "" ? row.facts : touch.summary + (touch.problem || row.facts == "" ? "" : " · " + (T.rtl ? "\u{200e}" : "") + row.facts);
+                            font-size: 11px;
+                            overflow: elide;
+                            color: touch.problem ? (Look.light ? #9c202c : #ffabb1) : Look.soft;
+                        }
                     }
                 }
                 // Only on the row under the mouse or with the keyboard.
@@ -147,11 +236,11 @@ export component PlaylistBody inherits VerticalLayout {
                     animate opacity { duration: Look.quick; }
                     buttons := HorizontalLayout {
                         padding: 3px;
-                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e768}"; hint: T.common-play; enabled: root.enabled; clicked => { root.select(row.key); } }
+                        GlassButton { border-top-left-radius: 14px; border-bottom-left-radius: 14px; list-row: index; size: 28px; icon-size: 12px; icon: "\u{e768}"; hint: T.common-play; enabled: root.enabled; clicked => { root.select(row.key); } }
                         GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e946}"; hint: T.common-details; opens: true; active: row.more != "" && root.folded != row.key; enabled: root.enabled; clicked => { if self.active { root.folded = row.key; } else { root.folded = ""; root.details(row.key); } } }
                         GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e70e}"; hint: T.playlist-move-up; enabled: root.enabled && root.first + index > 0; clicked => { root.move(row.key, -1); } }
                         GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e70d}"; hint: T.playlist-move-down; enabled: root.enabled && root.first + index < root.count - 1; clicked => { root.move(row.key, 1); } }
-                        GlassButton { list-row: index; size: 28px; icon-size: 12px; icon: "\u{e74d}"; hint: T.common-remove; enabled: root.enabled; clicked => { root.remove(row.key); } }
+                        GlassButton { danger: true; border-top-right-radius: 14px; border-bottom-right-radius: 14px; list-row: index; size: 28px; icon-size: 12px; icon: "\u{e74d}"; hint: T.common-remove; enabled: root.enabled; clicked => { root.remove(row.key); } }
                     }
                 }
             }
@@ -171,6 +260,8 @@ export component PlaylistWindow inherits Window {
     in property <[PlaylistDiagnosticRow]> rows;
     in property <bool> controls-enabled;
     in property <string> current;
+    in property <PlaylistPlayback> playback;
+    in property <string> preparing;
     in property <int> count;
     in property <int> first;
     in-out property <bool> file-over;
@@ -232,6 +323,8 @@ export component PlaylistWindow inherits Window {
                         rows: root.rows;
                         enabled: root.controls-enabled;
                         current: root.current;
+                        playback: root.playback;
+                        preparing: root.preparing;
                         count: root.count;
                         first: root.first;
                         add => { root.add(); }

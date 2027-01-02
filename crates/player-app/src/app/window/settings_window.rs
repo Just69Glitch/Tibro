@@ -163,11 +163,14 @@ fn mirror(player: &PlayerWindow, window: &SettingsWindow) {
         get_transport_status set_transport_status
         get_window_settings_enabled set_window_settings_enabled
         get_window_settings_status set_window_settings_status
+        get_update_state set_update_state
+        get_update_version set_update_version
         get_update_busy set_update_busy
         get_update_message set_update_message
         get_update_possible set_update_possible
         get_glass set_glass
     }
+    window.set_update_current(player.get_update_message() == key::UPDATE_UP_TO_DATE);
 }
 /// Every command goes to the player, after the values it reads there.
 fn connect(window: &SettingsWindow, player: &PlayerWindow, equal: Rc<dyn Fn()>) {

@@ -40,7 +40,7 @@ pub(in crate::app) struct Interface {
     snap: player_snap::SnapButton,
     square: Cell<bool>,
     pub(in crate::app) look: RefCell<Look>,
-    /// The ids behind the names in the list, after "Windows default".
+    /// The ids behind the names in the list, after the default device.
     outputs: RefCell<Vec<(String, String)>>,
     /// The saved choice of the first subtitles that the window shows.
     subtitle_start_shown: Cell<Option<u64>>,
@@ -154,8 +154,15 @@ impl Interface {
         let chosen = self.look.borrow().sound_output.clone();
         let mut found = connected_outputs();
         let here = (chosen.as_ref()).is_none_or(|(id, _)| found.iter().any(|(o, _)| o == id));
+        let default = words::say(key::SETTINGS_SOUND_WINDOWS_DEFAULT);
+        let name = player_engine::sound_device::default_output_id()
+            .and_then(|id| found.iter().find(|(device, _)| *device == id))
+            .map_or_else(
+                || default.to_string(),
+                |(_, name)| format!("{default} ({name})"),
+            );
         found.extend(chosen.clone().filter(|_| !here));
-        let mut names = vec![words::say(key::SETTINGS_SOUND_WINDOWS_DEFAULT).into()];
+        let mut names = vec![name.into()];
         names.extend(found.iter().map(|(_, name)| name.into()));
         let index = chosen.map_or(0, |(id, _)| {
             found.iter().position(|(o, _)| *o == id).unwrap_or(0) + 1
@@ -431,6 +438,7 @@ pub(in crate::app) fn install(
             });
         };
     }
+    native!(on_minimize_requested, |native| native.set_minimized(true));
     native!(on_window_drag_requested, |native| native.drag_window());
     native!(on_window_menu_requested, |native, x, y| native
         .show_window_menu(

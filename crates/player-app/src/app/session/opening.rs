@@ -319,6 +319,7 @@ impl State {
         match spawned {
             Ok(live) => {
                 self.active = Some(Active {
+                    first_picture: FirstPicture::Opening,
                     session: open.session,
                     live,
                     sink,

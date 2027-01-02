@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.1.1",
+    "date": "2027-01-02",
+    "en": [
+      "Restore timeline previews and playlist thumbnails in the bundled player.",
+      "Fix audio preparation and black frames when resuming recordings with widely spaced video frames.",
+      "Separate overlapping text subtitles automatically while keeping manually positioned tracks in place.",
+      "Show opening, playing and paused states in the playlist. Move per-video storage actions to Details.",
+      "Make update checks easier to find in About and add confirmation dialogs for settings resets and data removal.",
+      "Refine glass panels, playlist actions, title bar buttons and audio device names.",
+      "Adjust track volume with the mouse wheel and find sound preparation at the top of the mixer.",
+      "New installations show the Tibro name in Open with and offer separate uninstall choices for data and cache."
+    ],
+    "ar": [
+      "استعادة الصور المصغّرة على شريط الوقت وفي قائمة التشغيل في النسخة الموزّعة.",
+      "إصلاح تحضير الصوت وظهور شاشة سوداء عند استئناف التسجيلات التي تتباعد فيها إطارات الفيديو.",
+      "فصل الترجمات النصية المتداخلة تلقائيًا مع الحفاظ على مواضع المسارات التي حدّدتها يدويًا.",
+      "عرض حالات الفتح والتشغيل والإيقاف المؤقت في قائمة التشغيل، ونقل خيارات التخزين الخاصة بكل فيديو إلى «التفاصيل».",
+      "تسهيل الوصول إلى التحقق من التحديثات في صفحة «حول»، وإضافة نوافذ تأكيد لإعادة ضبط الإعدادات وحذف البيانات.",
+      "تحسين اللوحات الزجاجية وإجراءات قائمة التشغيل وأزرار شريط العنوان وأسماء أجهزة الصوت.",
+      "يمكنك ضبط مستوى صوت كل مسار بعجلة الفأرة والوصول إلى تحضير الصوت من أعلى لوحة المزج.",
+      "عند التثبيت من جديد، يظهر اسم Tibro في قائمة «فتح باستخدام»، ويمكنك اختيار البيانات وملفات التخزين المؤقت التي تُحذف عند إزالة التطبيق."
+    ]
+  },
+  {
     "version": "0.1.0",
     "date": "2027-01-01",
     "en": ["The first version."],

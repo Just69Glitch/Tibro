@@ -267,6 +267,9 @@ impl Apart {
         self.shown.set(false);
         self.finish_drag();
         if let Some(window) = self.window.borrow().as_ref() {
+            // The detached component is reused. Do not tick its badges while docked.
+            window.set_playback(crate::PlaylistPlayback::Idle);
+            window.set_preparing(Default::default());
             let _ = window.hide();
         }
     }
@@ -511,6 +514,8 @@ fn mirror(player: &PlayerWindow, window: &PlaylistWindow) {
     window.set_rows(player.get_playlist_rows());
     window.set_controls_enabled(player.get_playlist_controls_enabled());
     window.set_current(player.get_playlist_current_key());
+    window.set_playback(player.get_playlist_playback());
+    window.set_preparing(player.get_playlist_preparing());
     window.set_count(player.get_playlist_count());
     window.set_loops(player.get_playlist_loop());
     window.set_loop_keys(player.get_key_names().playlist_loop);

@@ -83,7 +83,7 @@ pub(crate) fn media_key(source: &SourceIdentity) -> Result<CacheKey, JobFailure>
     CacheKey::new(
         source.clone(),
         Category::Preparation,
-        OperationKey::new("audio-copy-mka", 3, &[]).expect("fixed key"),
+        OperationKey::new("audio-copy-mka", 4, &[]).expect("fixed key"),
     )
     .map_err(|_| failure("invalid preparation cache identity"))
 }
@@ -245,6 +245,16 @@ impl Graph {
             sink.add_probe(
                 gst::PadProbeType::BUFFER | gst::PadProbeType::EVENT_DOWNSTREAM,
                 move |_, info| {
+                    // The demuxer can signal a gap ahead of real audio when
+                    // video frames are far apart. Matroskamux would turn that
+                    // notification into an empty block. Copy encoded packets
+                    // only. Their original timestamps still carry real gaps.
+                    if matches!(
+                        info.event().map(|event| event.view()),
+                        Some(gst::EventView::Gap(_))
+                    ) {
+                        return gst::PadProbeReturn::Drop;
+                    }
                     if let Some(timing) = &declared
                         && let Some(event) = info.event()
                         && let gst::EventView::Caps(caps) = event.view()

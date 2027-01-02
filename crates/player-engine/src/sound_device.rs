@@ -39,6 +39,11 @@ pub fn outputs() -> Vec<SoundOutput> {
     found.dedup_by(|a, b| a.id == b.id);
     found
 }
+/// Resolve the default alias without changing the chosen sink.
+pub fn default_output_id() -> Option<String> {
+    let devices = LIST.get()?.devices();
+    endpoint(devices.iter().find(|d| is_default(d))?)
+}
 /// Plays on this output from now on, also in a film that is open. If it is not connected, the
 /// default plays until it is.
 pub fn choose(id: Option<String>) {

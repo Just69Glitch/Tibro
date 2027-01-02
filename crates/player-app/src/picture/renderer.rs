@@ -73,6 +73,16 @@ impl Selection {
                     .ok_or(RendererError("GPU experiment is supported only on Windows"))?
                     .join()
                     .map_err(|_| RendererError("opening the graphics card failed"))??;
+                // Like the DX12 device below, the queue must outlive Slint's TLS
+                // teardown. In debug builds wgpu's last Queue::drop takes a traced
+                // lock after the trace TLS has already been destroyed. Keep one
+                // process-wide handle, never one per window, frame or media file.
+                #[cfg(debug_assertions)]
+                if let slint::wgpu_30::WGPUConfiguration::Manual { queue, .. } = &card {
+                    static QUEUE: std::sync::OnceLock<slint::wgpu_30::wgpu::Queue> =
+                        std::sync::OnceLock::new();
+                    QUEUE.get_or_init(|| queue.clone());
+                }
                 prepared = Some(preparing);
                 builder
                     .with_renderer_name("femtovg-wgpu")

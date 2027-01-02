@@ -11,7 +11,7 @@ pub(crate) fn manifest_key(source: &SourceIdentity) -> Result<CacheKey, JobFailu
     CacheKey::new(
         source.clone(),
         Category::Preparation,
-        OperationKey::new("audio-copy-manifest", 3, &[]).expect("fixed key"),
+        OperationKey::new("audio-copy-manifest", 4, &[]).expect("fixed key"),
     )
     .map_err(|_| failure("invalid preparation manifest key"))
 }

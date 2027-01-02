@@ -101,7 +101,11 @@ impl State {
                     _ => {}
                 }
             }
-            self.absent.films = films;
+            if self.absent.films != films {
+                // The reason can change without changing the playlist or its posters.
+                self.playlist_view.publish_key = None;
+                self.absent.films = films;
+            }
             if let Some((token, target)) = reopen {
                 self.target = Some(target.clone());
                 self.playlist_open = Some((token, target));

@@ -17,6 +17,8 @@ use std::sync::{atomic::AtomicBool, mpsc};
 /// In logical pixels.
 const SIZE: (f64, f64) = (560.0, 720.0);
 
+const OPEN_GRACE: Duration = Duration::from_millis(140);
+
 /// Reads the file once, away from the window.
 #[derive(Default)]
 struct Reading {
@@ -62,6 +64,9 @@ pub(in crate::app) struct Film {
     player: slint::Weak<PlayerWindow>,
     window: RefCell<Option<FilmWindow>>,
     shown: Cell<bool>,
+    opening: Cell<Option<Instant>>,
+    session: Cell<Option<SessionId>>,
+    acting: Cell<bool>,
     reading: RefCell<Reading>,
     decoder: Decoder,
     told: Cell<Option<Instant>>,
@@ -72,6 +77,9 @@ impl Film {
             player: player.as_weak(),
             window: RefCell::default(),
             shown: Cell::default(),
+            opening: Cell::default(),
+            session: Cell::default(),
+            acting: Cell::default(),
             reading: RefCell::default(),
             decoder: RefCell::default(),
             told: Cell::default(),
@@ -105,9 +113,10 @@ impl Film {
             if let Some(place) = place.flatten() {
                 place.put(window.window());
             }
-            window.show().inspect_err(|_| self.shown.set(false))?;
+            self.opening.set(Some(Instant::now()));
+        } else if self.opening.get().is_none() {
+            to_front(window.window());
         }
-        to_front(window.window());
         Ok(())
     }
     fn create(self: &Rc<Self>) -> Result<FilmWindow, slint::PlatformError> {
@@ -134,55 +143,151 @@ impl Film {
                 window.window().with_winit_window(|n| n.drag_window());
             }
         });
+        let own = Rc::downgrade(self);
+        window.on_perform(move |session, forget| {
+            if let Some(own) = own.upgrade()
+                && own.shown.get()
+                && let Some(player) = own.player.upgrade()
+            {
+                own.acting.set(true);
+                own.told.set(None);
+                player.invoke_film_action_requested(session, forget);
+            }
+        });
+        let player = self.player.clone();
+        window.on_stop(move || {
+            if let Some(player) = player.upgrade() {
+                player.invoke_derived_cache_cancel_requested();
+            }
+        });
         Ok(window)
     }
     fn hide(&self) {
         if self.shown.replace(false)
             && let Some(window) = self.window.borrow().as_ref()
         {
+            self.opening.set(None);
+            if self.reading.borrow().found.is_none() {
+                *self.reading.borrow_mut() = Reading::default();
+            }
+            window.invoke_reset_view();
             let _ = window.hide();
         }
     }
-    /// Called again and again. The window is made anew twice a second.
-    pub fn follow(&self, player: &PlayerWindow, state: &State, rate: &VideoRateSnapshot) {
+    /// Poll only the outstanding channel between the normal half-second playback updates.
+    pub fn follow(self: &Rc<Self>, player: &PlayerWindow, state: &State, rate: &VideoRateSnapshot) {
         if state.shutdown {
             self.hide();
         }
-        let recent = |told: Instant| told.elapsed() < Duration::from_millis(500);
-        if !self.shown.get() || self.told.get().is_some_and(recent) {
+        if !self.shown.get() {
+            return;
+        }
+        let path = state.target.as_ref().map(|t| t.path());
+        let session = state.active.as_ref().map(|a| a.session);
+        let mut reading = self.reading.borrow_mut();
+        let changed = self.session.replace(session) != session
+            || path.map_or(!reading.path.as_os_str().is_empty(), |p| p != reading.path);
+        if changed {
+            *reading = path.map(Reading::of).unwrap_or_default();
+            self.told.set(None);
+            self.acting.set(false);
+        }
+        let waiting = reading.coming.is_some();
+        reading.look();
+        let pending = reading.coming.is_some();
+        if pending
+            && self
+                .opening
+                .get()
+                .is_some_and(|start| start.elapsed() < OPEN_GRACE)
+        {
+            return;
+        }
+        let Some(window) = self
+            .window
+            .borrow()
+            .as_ref()
+            .map(ComponentHandle::clone_strong)
+        else {
+            return;
+        };
+        let active = state
+            .processing_active()
+            .filter(|_| !pending && path.is_some());
+        let enabled = active.is_some() && player.get_derived_cache_controls_enabled();
+        if window.get_actions_enabled() != enabled {
+            window.set_actions_enabled(enabled);
+        }
+        if !changed
+            && waiting == pending
+            && self
+                .told
+                .get()
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(500))
+        {
             return;
         }
         self.told.set(Some(Instant::now()));
-        let path = state.target.as_ref().map(|t| t.path());
-        let mut reading = self.reading.borrow_mut();
-        match path {
-            Some(path) if reading.path != path => *reading = Reading::of(path),
-            None => *reading = Reading::default(),
-            Some(_) => reading.look(),
+        if changed || self.opening.get().is_some() {
+            window.invoke_reset_view();
         }
         let mut facts = Facts::default();
-        match (path, &reading.found) {
-            (Some(path), Some(found)) => facts.file(path, found, &state.audio, &state.layers),
-            (Some(path), None) => {
-                facts.head(key::FILM_FILE, None);
-                facts.path(path);
-                if reading.coming.is_some() {
-                    facts.add(key::FILM_READING_THE_FILE, "…");
-                }
+        if let Some(path) = path {
+            facts.inspection(path, &reading, &state.audio, &state.layers);
+            if !pending && state.ready() {
+                playback(&mut facts, state, rate, &self.decoder);
+                prepared(&mut facts, state);
             }
-            (None, _) => {}
         }
-        if state.ready() {
-            playback(&mut facts, state, rate, &self.decoder);
-            prepared(&mut facts, state);
-        }
-        if let Some(window) = self.window.borrow().as_ref() {
-            window.set_light(player.get_light());
-            words::tell(window);
-            window.global::<crate::Look>().set_glass(player.get_glass());
-            let all = facts.text();
-            window.set_facts(interface::show_rows(window.get_facts(), facts.rows, |_| {}));
-            window.set_all(all.into());
+        window.set_light(player.get_light());
+        words::tell(&window);
+        let look = window.global::<crate::Look>();
+        look.set_glass(player.get_glass() && player.get_transparency());
+        look.set_reduced_motion(player.get_reduced_motion());
+        let all = facts.text();
+        window.set_facts(interface::show_rows(window.get_facts(), facts.rows, |_| {}));
+        window.set_all(all.into());
+        window.set_file_name(
+            path.and_then(Path::file_name)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+        );
+        window.set_session(
+            active
+                .map(|(id, _)| id.0.to_string())
+                .unwrap_or_default()
+                .into(),
+        );
+        window.set_playing(!state.paused());
+        let own_action = self.acting.get()
+            && active.is_some()
+            && state
+                .derived_clear_ui
+                .latest
+                .is_none_or(|(_, scope)| scope == 3);
+        window.set_status(if own_action {
+            player.get_derived_cache_status()
+        } else {
+            Default::default()
+        });
+        window.set_can_stop(own_action && player.get_derived_cache_cancel_enabled());
+        if self.opening.take().is_some() {
+            // Window creation and display stay outside the player tick's State borrow.
+            let own = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(own) = own.upgrade()
+                    && own.shown.get()
+                {
+                    if let Err(error) = window.show() {
+                        own.hide();
+                        eprintln!("The window with the details: {error}");
+                    } else {
+                        to_front(window.window());
+                    }
+                }
+            });
         }
     }
 }
@@ -261,6 +366,20 @@ fn prepared(facts: &mut Facts, state: &State) {
         return;
     };
     facts.head(key::FILM_PREPARED_FOR_FILM, None);
+    facts.add(
+        key::FILM_CACHE_TOTAL,
+        playlist_frontend::size_text(usage.totals.actual_bytes),
+    );
+    facts.add(
+        key::FILM_CACHE_READY,
+        format!("{} / {}", usage.totals.ready, usage.totals.entries),
+    );
+    if usage.totals.staging > 0 {
+        facts.add(key::FILM_CACHE_BUILDING, usage.totals.staging.to_string());
+    }
+    if usage.incomplete {
+        facts.word(key::COMMON_DETAILS, key::FILM_CACHE_PARTIAL);
+    }
     for part in &usage.categories {
         let name = match part.category {
             player_cache::Category::Preparation => key::FILM_PREPARED_SOUND_AND_SUBTITLES,
@@ -318,6 +437,25 @@ impl Facts {
             self.add(key::FILM_FOLDER, folder.display().to_string());
         }
     }
+    fn inspection(
+        &mut self,
+        path: &Path,
+        reading: &Reading,
+        audio: &[TrackControl],
+        layers: &[SubtitleLayer],
+    ) {
+        if let Some(found) = &reading.found {
+            self.file(path, found, audio, layers);
+        } else {
+            self.head(key::FILM_FILE, None);
+            self.path(path);
+            if reading.coming.is_some() {
+                self.add(key::FILM_READING_THE_FILE, "…");
+            } else {
+                self.add(key::COMMON_DETAILS, say(key::FILM_READ_FAILED));
+            }
+        }
+    }
     fn file(
         &mut self,
         path: &Path,
@@ -373,9 +511,18 @@ impl Facts {
                 if let Some(video) = video {
                     if let Some((w, h)) = video.dimensions {
                         self.add(key::FILM_RESOLUTION, format!("{w} × {h}"));
+                        self.add(key::FILM_FRAME_SHAPE, frame_shape(w, h));
                     }
                     if let Some(fps) = video.nominal_fps.and_then(playlist_frontend::fps) {
                         self.add(key::FILM_FRAME_RATE, format!("{fps} fps"));
+                        if let Some((num, den)) =
+                            video.nominal_fps.filter(|(num, den)| *num > 0 && *den > 0)
+                        {
+                            self.add(
+                                key::FILM_FRAME_TIME,
+                                format!("{:.2} ms", 1000.0 * f64::from(den) / f64::from(num)),
+                            );
+                        }
                     }
                 }
                 if let Some(video) = stream.and_then(|s| s.video.as_ref()) {
@@ -414,6 +561,10 @@ impl Facts {
         }
     }
     fn colours(&mut self, video: &VideoFields) {
+        self.add(
+            key::FILM_PIXEL_FORMAT,
+            video.raw_pixel_format.clone().unwrap_or_default(),
+        );
         if let Some(bits) = video.luma_depth_bits {
             self.add(key::FILM_BIT_DEPTH, bits.to_string());
         }
@@ -453,6 +604,17 @@ impl Facts {
             self.add(key::FILM_SAMPLE_DEPTH, bits.to_string());
         }
     }
+}
+/// Ratio of the encoded frame dimensions. Non-square pixels may change the display ratio.
+fn frame_shape(w: u32, h: u32) -> String {
+    if w == 0 || h == 0 {
+        return String::new();
+    }
+    let (mut a, mut b) = (w, h);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    format!("{}:{}", w / a, h / a)
 }
 fn language(track: &TrackDescriptor) -> String {
     // "und" says that nobody knows it.

@@ -106,6 +106,39 @@ fn used(directory: &Path) -> BTreeMap<String, String> {
     names
 }
 
+// Display bundled SDK versions, not the versions of the Rust bindings.
+// Package creation checks these pins against the SDK's own inventory.
+fn component_versions() -> String {
+    let mut output = String::from("export global BuildInfo {\n");
+    let mut add = |name: &str, version: &str| {
+        writeln!(
+            output,
+            "    out property <string> {name}: {};",
+            slint(version)
+        )
+        .unwrap();
+    };
+    let sdk = read("sdk-versions.json");
+    for (name, package) in [
+        ("gstreamer", "gstreamer-1.0"),
+        ("ffmpeg", "ffmpeg"),
+        ("libass", "libass"),
+    ] {
+        add(name, sdk[package].as_str().expect("SDK version"));
+    }
+    // Each of these libraries has one resolved version in the workspace.
+    let lock = include_str!("../../Cargo.lock").replace("\r\n", "\n");
+    for (property, package) in [("ui", "slint"), ("gpu", "wgpu"), ("vector", "femtovg")] {
+        let prefix = format!("[[package]]\nname = \"{package}\"\nversion = \"");
+        let mut versions = lock.match_indices(&prefix);
+        let (start, _) = versions.next().expect("missing UI package in Cargo.lock");
+        assert!(versions.next().is_none(), "ambiguous {package} version");
+        let (version, _) = lock[start + prefix.len()..].split_once('"').unwrap();
+        add(property, version);
+    }
+    output + "}\n"
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=ui");
     let list = read("locales/locales.json");
@@ -290,6 +323,7 @@ fn main() {
         }
     }
     window = window.replace("self.language", "root.language") + "}\n";
+    window += &component_versions();
     wrong.extend(
         wanted
             .iter()
@@ -299,8 +333,14 @@ fn main() {
     assert!(wrong.is_empty(), "\n\n{}\n\n", wrong.join("\n"));
 
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    std::fs::write(out.join("texts.rs"), code).unwrap();
-    std::fs::write(out.join("texts.slint"), window).unwrap();
+    // Slint reports its imports to Cargo, including our own generated texts.slint.
+    // Rewriting identical bytes would make that input newer than this build on every run.
+    for (name, contents) in [("texts.rs", code), ("texts.slint", window)] {
+        let path = out.join(name);
+        if std::fs::read(&path).as_deref().ok() != Some(contents.as_bytes()) {
+            std::fs::write(path, contents).unwrap();
+        }
+    }
     let config = slint_build::CompilerConfiguration::new().with_include_paths(vec![out]);
     slint_build::compile_with_config("ui/player.slint", config)
         .expect("compile native player scene");

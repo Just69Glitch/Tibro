@@ -82,7 +82,14 @@ impl LoadedOpen {
         }
     }
 }
+#[derive(Clone, Copy)]
+enum FirstPicture {
+    Opening,
+    Waiting(PresentationKey, Duration, Instant),
+    Done,
+}
 struct Active {
+    first_picture: FirstPicture,
     session: SessionId,
     live: LiveSession,
     sink: gstreamer_app::AppSink,

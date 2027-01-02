@@ -18,7 +18,7 @@ export global Look {
     in-out property <length> found-at;
     // The window has no room for a control beside its text.
     in-out property <bool> narrow;
-    // Blur needs the graphics card. Without it panels are nearly opaque instead.
+    // Without GPU blur or when transparency is off, keep the base opaque.
     in-out property <bool> glass: true;
     in-out property <bool> reduced-motion: false;
     in-out property <bool> light;
@@ -35,7 +35,18 @@ export global Look {
     out property <image> logo: @image-url("tibro.png");
     out property <image> logo-small: @image-url("tibro-small.png");
     out property <color> solid: root.colors.base;
-    out property <brush> panel: root.colors.base.with-alpha(!root.glass ? 0.96 : root.light ? 0.784 : 0.66);
+    // Keep the user's tint. The top catches the light and the lower edge
+    // stays darker, even when the video underneath changes.
+    out property <brush> panel: !root.glass ? root.colors.base
+        : root.light ? @linear-gradient(180deg, root.solid.brighter(0.04).with-alpha(0.76), root.solid.with-alpha(0.68))
+        : @linear-gradient(180deg, root.solid.brighter(0.62).with-alpha(0.62), root.solid.darker(0.10).with-alpha(0.70));
+    public pure function panel-rim(tall: length) -> brush { return tall <= 300px ? root.shallow-rim : root.rim; }
+    out property <brush> shallow-rim: root.light
+        ? @linear-gradient(180deg, #ffffffaa, #ffffff00)
+        : @linear-gradient(180deg, #ffffff58, #ffffff00);
+    out property <brush> rim: !root.glass ? root.edge
+        : root.light ? @linear-gradient(125deg, #ffffffaa, #ffffff00 38%, #00000000 62%, #00000038)
+        : @linear-gradient(125deg, #ffffff68, #ffffff00 38%, #ffffff00 62%, #ffffff44);
     // Cards, the chosen card, and what a slider or a switch runs in.
     out property <color> fill: root.light ? #0000000a : #ffffff0d;
     out property <color> fill-chosen: root.light ? #00000014 : #ffffff1a;
@@ -129,7 +140,8 @@ export component Glass inherits Rectangle {
     background: root.clear ? transparent : root.solid ? Look.solid : Look.panel;
     backdrop-blur: Look.glass && !root.clear && !root.solid ? 24px : 0px;
     border-width: root.clear ? 0px : 1px;
-    border-color: Look.edge;
+    border-color: root.solid || !Look.glass ? Look.edge
+        : Look.panel-rim(root.height);
     border-radius: 14px;
 }
 
@@ -170,7 +182,13 @@ export component GlassButton inherits Rectangle {
     in property <bool> active: false;
     in property <bool> primary: false;
     // Seen as a button without the mouse, too.
-    in property <bool> filled: false;
+    in property <bool> filled: root.text != "" && !root.picks && !root.leading && !root.opens;
+    in property <bool> danger;
+    property <bool> over: root.enabled && root.has-hover;
+    out property <bool> depressed: root.enabled && touch.pressed;
+    in property <color> button-ink: (root.closes && root.over) || (root.danger && (root.over || root.primary)) ? white
+        : root.danger ? (Look.light ? #9c202c : #ffabb1)
+        : root.primary ? Look.accent-ink : root.active ? Look.accent : Look.ink;
     in property <bool> leading: false;
     in property <length> size: 36px;
     in property <length> icon-size: 16px;
@@ -200,10 +218,14 @@ export component GlassButton inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: root.primary && root.text == "" ? root.size / 2 : 8px;
     opacity: root.enabled ? 1 : 0.4;
-    background: root.closes && root.has-hover ? (touch.pressed ? #a3271a : #c4392b)
-        : root.primary ? (root.has-hover ? Look.accent.brighter(12%) : Look.accent)
+    border-width: root.danger || (root.filled && !root.primary) ? 1px : 0px;
+    border-color: root.danger ? (Look.light ? #ac243864 : #ff858d75) : root.over ? Look.soft : Look.edge;
+    background: root.danger ? (touch.pressed ? #902334 : root.over ? #bc3043 : root.primary ? #a82538 : Look.light ? #c51a3014 : #ff53661f)
+        : root.closes && root.over ? (touch.pressed ? #a3271a : #c4392b)
+        : root.primary ? (root.over ? Look.accent.brighter(12%) : Look.accent)
         : touch.pressed || root.told-mouse == 2 ? Look.press
-        : root.has-hover || root.active ? Look.hover : root.filled ? Look.fill-chosen : transparent;
+        : root.filled && root.over ? (Look.light ? #00000020 : #ffffff33)
+        : root.over || root.active ? Look.hover : root.filled ? Look.fill-chosen : transparent;
     animate background { duration: Look.quick; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.text == "" || root.text == root.hint ? root.hint : root.text + ", " + root.hint;
@@ -222,7 +244,7 @@ export component GlassButton inherits Rectangle {
             text: root.icon;
             font-family: Look.icon-font; accessible-role: none;
             font-size: root.icon-size;
-            color: root.closes && root.has-hover ? white : root.primary ? Look.accent-ink : root.active ? Look.accent : Look.ink;
+            color: root.button-ink;
             vertical-alignment: center;
             horizontal-alignment: center;
         }
@@ -230,7 +252,7 @@ export component GlassButton inherits Rectangle {
             accessible-role: none;
             text: root.text;
             font-size: 13px;
-            color: root.primary ? Look.accent-ink : root.active ? Look.accent : Look.ink;
+            color: root.button-ink;
             vertical-alignment: center;
         }
     }
@@ -467,12 +489,39 @@ export component Choice inherits Rectangle {
         }
     }
 }
-// A button in the bar at the top.
+// A shared silhouette for the panel tab and its hover tint.
+component HeaderTab inherits Path {
+    width: 54px;
+    height: 33px;
+    fit: preserve;
+    property <float> end-x: self.width / 1px - 0.5;
+    commands: "M6 0.5 H\{end-x - 12} a12 12 0 0 1 12 12 V20.5 a12 12 0 0 1 -12 12 H14 a6 6 0 0 1 -5.57 -3.77 L0.43 8.73 A6 6 0 0 1 6 0.5 Z";
+    fill: !Look.glass ? (Look.light ? Look.solid.darker(0.08) : Look.solid.brighter(0.56))
+        : Look.light ? @linear-gradient(160deg, #ffffffda, #e9ecf2ce)
+        : @linear-gradient(160deg, Look.solid.brighter(1.12).with-alpha(0.77), Look.solid.brighter(0.36).with-alpha(0.81));
+    stroke: Look.light ? #00000030 : #ffffff48;
+    stroke-width: 1px;
+}
+
 export component BarButton inherits GlassButton {
+    in property <string> drawing;
     size: 40px;
     width: 46px;
     icon-size: 10px;
     border-radius: 0px;
+    if root.drawing != "": Path {
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.active ? Look.accent : Look.ink;
+        stroke-width: 1.6px;
+        commands: root.drawing;
+        accessible-role: none;
+    }
 }
 // The bar at the top of every window: the app on the left, what the window shows in the middle.
 export component TopBar inherits Rectangle {
@@ -794,6 +843,7 @@ export component GlassSwitch inherits Rectangle {
 
 // Reports while dragging with `changed` and once at the end with `released`.
 export component GlassSlider inherits Rectangle {
+    in property <bool> wheel-enabled: false;
     in property <int> list-row: -1;
     in property <float> minimum: 0;
     in property <float> maximum: 100;
@@ -871,6 +921,12 @@ export component GlassSlider inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
+        scroll-event(event) => {
+            if !root.wheel-enabled || !root.enabled || event.delta-y == 0px { return reject; }
+            root.take(root.value + event.delta-y / 60px * root.step);
+            root.released(root.value);
+            accept
+        }
         moved => { if self.pressed { root.point(); } }
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down { root.point(); }
@@ -937,15 +993,10 @@ export component Field inherits Rectangle {
         }
     }
 }
-// At the end of a page. The first click only asks.
 export component ResetPage inherits VerticalLayout {
-    in property <int> page;
-    callback confirmed();
-    property <bool> sure;
-    changed page => { root.sure = false; }
+    callback requested();
     spacing: 12px;
     padding-top: 14px;
-    Timer { interval: 5s; running: root.sure; triggered => { root.sure = false; } }
     Rectangle { height: 1px; background: Look.line; }
     HorizontalLayout {
         spacing: 10px;
@@ -954,9 +1005,9 @@ export component ResetPage inherits VerticalLayout {
             alignment: center;
             GlassButton {
                 icon: "\u{e777}";
-                text: root.sure ? T.settings-reset-confirm : T.settings-reset;
-                primary: root.sure;
-                clicked => { if root.sure { root.confirmed(); } root.sure = !root.sure; }
+                text: T.settings-reset;
+                danger: true;
+                clicked => { root.requested(); }
             }
         }
     }
@@ -1333,7 +1384,8 @@ export component ColorNumber inherits TextField {
     property <color> shown: root.value;
     function take(text: string) { if Paint.read(text, root.value) != root.value { root.value = Paint.read(text, root.value); root.chosen(); } }
     init => { self.text = Paint.text(self.shown); }
-    changed shown => { self.text = Paint.text(self.shown); }
+    public function reset-text() { self.text = Paint.text(self.shown); }
+    changed shown => { self.reset-text(); }
     edited(text) => { root.take(text); }
     accepted(text) => { root.take(text); self.text = Paint.text(root.value); }
 }
@@ -1383,65 +1435,245 @@ export component ColorField inherits VerticalLayout {
     }
     if root.open && root.enabled: ColorPicker { label: root.text; value <=> root.value; chosen => { root.chosen(); } }
 }
-// Asks before anything is changed. It covers the window below the bar; only its buttons and Esc close it.
+// Draw the outline at its actual size. Fitting it to a stroked viewbox
+// would scale the corners differently for short and tall prompts.
+export component PromptFrame inherits Rectangle {
+    in property <bool> danger;
+    in property <string> icon;
+    in property <float> progress: 1;
+    // The 44px panel header can coexist with the lower update prompt.
+    in property <bool> panel;
+    property <bool> has-footer: !root.panel || root.icon != "";
+    property <length> body-top: root.panel ? 44px : root.inset;
+    property <length> footer: root.has-footer ? 52px : root.inset;
+    property <length> inset: 6px;
+    property <length> radius: 20px;
+    property <float> right: root.width / 1px - 0.5;
+    property <float> bottom: root.height / 1px - 0.5;
+    property <float> ledge: root.bottom - (root.footer - root.inset) / 1px;
+    property <float> arc: root.radius / 1px - 0.5;
+    property <string> upper: root.panel
+        ? "H\{right - 72.31} a14 14 0 0 1 13 8.8 l8.67 21.66 a12 12 0 0 0 11.14 7.54 H\{right - arc} a\{arc} \{arc} 0 0 1 \{arc} \{arc}"
+        : "H\{right - arc} a\{arc} \{arc} 0 0 1 \{arc} \{arc}";
+    property <string> lower: root.has-footer
+        ? "H84.74 a17 17 0 0 1 -15.78 -10.69 L58.86 \{ledge + 10.06} a16 16 0 0 0 -14.86 -10.06"
+        : "";
+    property <string> outline: "M20 0.5 \{upper} V\{bottom - arc} a\{arc} \{arc} 0 0 1 -\{arc} \{arc} \{lower} H20 a\{arc} \{arc} 0 0 1 -\{arc} -\{arc} V20 a\{arc} \{arc} 0 0 1 \{arc} -\{arc} Z";
+    property <bool> frost: Look.glass && root.progress > 0;
+    // Restrict blur to the panel surface. Leave the gap beside Close clear.
+    if root.panel: Rectangle {
+        x: 0; y: 0;
+        width: root.width - 62px; height: 44px;
+        border-top-left-radius: root.radius; border-top-right-radius: 15px;
+        backdrop-blur: root.frost ? 18px : 0px;
+    }
+    Rectangle {
+        x: 0; y: root.body-top - root.inset;
+        height: root.height - root.footer + root.inset - self.y;
+        border-radius: root.radius;
+        backdrop-blur: root.frost ? 20px : 0px;
+        background: Look.solid.with-alpha(0.01);
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 7px;
+        drop-shadow-color: Look.light ? #0000001c : #00000042;
+    }
+    if root.has-footer: Rectangle {
+        x: 68px; y: root.height - root.footer;
+        width: max(0px, root.width - 68px); height: root.footer;
+        border-bottom-left-radius: 17px;
+        border-bottom-right-radius: root.radius;
+        backdrop-blur: root.frost ? 18px : 0px;
+    }
+    Path {
+        width: root.width; height: root.height;
+        fit: preserve;
+        commands: root.outline;
+        fill: !Look.glass ? Look.solid : root.panel ? Look.panel : Look.light
+            ? @linear-gradient(165deg, Look.solid.with-alpha(0.51), Look.solid.darker(0.05).with-alpha(0.68))
+            : @linear-gradient(165deg, Look.solid.brighter(2.45).with-alpha(0.41), Look.solid.brighter(0.98).with-alpha(0.59));
+        stroke: !Look.glass ? Look.edge : root.panel ? Look.panel-rim(root.height) : Look.light ? #00000032
+            : @linear-gradient(160deg, #ffffff5c, #ffffff20 58%, #ffffff38);
+        stroke-width: 1px;
+    }
+    Rectangle {
+        x: root.inset; y: root.body-top;
+        width: root.width - 2 * root.inset;
+        height: root.height - root.footer - root.body-top;
+        border-radius: root.radius - root.inset;
+        border-width: 1px;
+        border-color: !Look.glass ? Look.edge : Look.light ? #ffffffaa : #ffffff28;
+        background: !Look.glass ? Look.fill : Look.light
+            ? @linear-gradient(160deg, #ffffff47, #ffffff32)
+            : @linear-gradient(160deg, Look.solid.with-alpha(0.18), Look.solid.darker(0.30).with-alpha(0.27));
+    }
+    if root.has-footer: Rectangle {
+        width: 65px; height: 41px;
+        x: 0; y: root.height - self.height + 6px * (1 - root.progress);
+        opacity: root.progress;
+        Path {
+            width: parent.width; height: parent.height;
+            fit: preserve;
+            commands: "M14 0.5 H44 a10 10 0 0 1 9.28 6.29 L63.48 32.27 a6 6 0 0 1 -5.57 8.23 H14 A13.5 13.5 0 0 1 0.5 27 V14 A13.5 13.5 0 0 1 14 0.5 Z";
+            fill: root.danger ? (Look.light ? #ffefec : @linear-gradient(170deg,#432f35f2,#291f26ef))
+                : (Look.light ? #fff5e2 : @linear-gradient(170deg,#443a2bf2,#2b261eef));
+            stroke: root.danger ? (Look.light ? #ac243850 : #825157) : (Look.light ? #89540055 : #806942);
+            stroke-width: 1px;
+        }
+        if root.danger: Path {
+            x: 19px; y: 12px; width: 19px; height: 17px;
+            viewbox-width: 20; viewbox-height: 18;
+            commands: "M8.3 1.8 Q10 -1 11.7 1.8 L19.5 15 Q21 17.8 17.8 17.8 L2.2 17.8 Q-1 17.8 0.5 15 Z M9 5 V11 H11 V5 Z M9 13 V15 H11 V13 Z";
+            fill-rule: evenodd;
+            fill: Look.light ? #aa2535 : #ff9a8e;
+        }
+        if !root.danger: Text {
+            x: 9px; width: 39px; height: 41px;
+            text: root.icon;
+            font-family: Look.icon-font; accessible-role: none;
+            font-size: 17px;
+            color: Look.light ? #845400 : #ffda8a;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component PromptButton inherits GlassButton {
+    size: 34px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.danger && root.primary ? #ffb7ae : root.has-hover ? Look.soft : Look.edge;
+    button-ink: root.danger && root.primary ? #361316
+        : root.danger ? (root.has-hover && root.enabled ? white : Look.light ? #9c202c : #ffabb1)
+        : root.primary ? Look.accent-ink : Look.ink;
+    background: root.primary && root.danger ? (root.depressed ? #ea776c : root.has-hover ? #ffb2a6 : @linear-gradient(180deg,#ffafa3,#f2857a))
+        : root.primary ? (root.depressed ? Look.accent.darker(0.06) : root.has-hover ? Look.accent.brighter(0.12) : Look.accent)
+        : root.danger ? (root.has-hover && root.enabled ? #bc3043 : #ef59601e)
+        : root.depressed ? Look.press : root.has-hover ? (Look.light ? #00000021 : #ffffff35) : Look.fill-chosen;
+}
+
+// Keep the component alive through the exit animation. The owner commits
+// or cancels immediately. A fading sheet cannot submit a second action.
 export component Dialog inherits Rectangle {
+    in property <bool> open;
     in property <string> title;
-    // What is in it may take this much.
-    in property <length> wide: 300px;
+    in property <length> wide: 396px;
     in property <string> confirm;
-    // At the other end, or nothing.
+    in property <bool> danger;
+    in property <string> icon: "\u{e790}";
     in property <string> other;
     in property <bool> other-enabled: true;
     callback other-chosen();
     callback confirmed();
     callback cancelled();
-    background: #00000080;
+    property <float> reveal: root.open ? 1 : 0;
+    animate reveal { duration: root.open ? Look.slide : Look.quick; easing: ease-out; }
+    visible: root.open || root.reveal > 0;
+    opacity: root.reveal;
+    background: Look.light ? #161d2d52 : #03060b85;
     accessible-role: groupbox;
     accessible-label: root.title;
-    // What lies below gets neither the mouse nor its wheel.
+    accessible-enabled: root.open;
     TouchArea { scroll-event(event) => { accept } }
-    init => { start.focus(); }
+    changed open => {
+        if root.open {
+            Look.tip = "";
+            scroll.content-y = 0px;
+            entry-key.focus();
+        }
+    }
     FocusScope {
         focus-on-click: false;
+        enabled: root.open;
         key-pressed(event) => {
-            if event.text == Key.Escape { root.cancelled(); return accept; }
+            if event.text == Key.Escape && root.open { root.cancelled(); return accept; }
             reject
         }
         Rectangle {
-            width: min(root.width - 32px, root.wide + 40px);
-            height: min(root.height - 24px, sheet.preferred-height);
-            background: Look.solid;
-            border-radius: 14px;
-            border-width: 1px;
-            border-color: Look.edge;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: #00000080;
-            // The keyboard goes round in here: before the first comes the last, and after the last the first.
-            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { last.take-keyboard(); } }
-            start := FocusScope { height: 0px; focus-on-click: false; }
-            sheet := VerticalLayout {
-                padding: 20px;
-                padding-top: 16px;
-                spacing: 14px;
-                Text { text: root.title; color: Look.ink; font-size: 15px; font-weight: 600; }
-                @children
-                HorizontalLayout {
-                    spacing: 8px;
-                    if root.other != "": GlassButton { icon: "\u{e74d}"; icon-size: 14px; hint: root.other; filled: true; enabled: root.other-enabled; clicked => { root.other-chosen(); } }
-                    Rectangle { horizontal-stretch: 1; }
-                    GlassButton { text: T.common-cancel; filled: true; clicked => { root.cancelled(); } }
-                    last := GlassButton { text: root.confirm; primary: true; clicked => { root.confirmed(); } }
+            width: min(root.width - 24px, root.wide + 40px);
+            height: min(root.height - 16px, content.preferred-height + 62px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.reveal) * 12px;
+            PromptFrame { progress: root.reveal; danger: root.danger; icon: root.icon; }
+            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { if root.open { last.take-keyboard(); } } }
+            entry-key := FocusScope { height: 0px; focus-on-click: false; }
+            scroll := ScrollView {
+                x: 5px; y: 5px; width: parent.width - 10px; height: parent.height - 57px;
+                content := VerticalLayout {
+                    padding: 16px;
+                    spacing: 9px;
+                    alignment: start;
+                    Text { text: root.title; color: Look.ink; font-size: 17px; font-weight: 600; wrap: word-wrap; }
+                    @children
                 }
             }
-            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { start.focus(); } }
+            HorizontalLayout {
+                x: 82px; width: parent.width - 91px;
+                y: parent.height - 43px; height: 34px;
+                spacing: 8px;
+                if root.other != "": PromptButton { icon: "\u{e74d}"; icon-size: 14px; danger: true; hint: root.other; enabled: root.open && root.other-enabled; clicked => { if root.open { root.other-chosen(); } } }
+                Rectangle { horizontal-stretch: 1; }
+                PromptButton { text: T.common-cancel; enabled: root.open; clicked => { if root.open { root.cancelled(); } } }
+                last := PromptButton { text: root.confirm; primary: true; danger: root.danger; enabled: root.open; clicked => { if root.open { root.confirmed(); } } }
+            }
+            FocusScope { height: 0px; focus-on-click: false; focus-gained(reason) => { if root.open { entry-key.focus(); } } }
         }
+    }
+    if !root.open: TouchArea { scroll-event(event) => { accept } }
+}
+// Keep the whole Close tab separate from
+// the optional mark action and the playlist drag gesture.
+component PanelHeading inherits Rectangle {
+    in property <string> title;
+    in property <string> icon;
+    in property <string> action;
+    in property <string> action-icon;
+    in property <string> action-keys;
+    in property <bool> action-enabled;
+    callback action-clicked();
+    callback closed();
+    public function take-keyboard() { close.take-keyboard(); }
+    public function take-start() { begin.focus(); }
+    height: 44px;
+    begin := FocusScope { width: 0px; height: 0px; focus-on-click: false; }
+    HorizontalLayout {
+        x: 16px; y: 0px; width: parent.width - 92px;
+        height: parent.height;
+        spacing: 9px;
+        Text {
+            text: root.icon; color: Look.accent; font-family: Look.icon-font; accessible-role: none;
+            font-size: 16px; width: 18px; vertical-alignment: center;
+        }
+        Silent { accessible-role: none; text: root.title; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+        if root.action != "": VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: root.action-icon; icon-size: 13px; size: 30px;
+                hint: root.action; keys-name: root.action-keys; primary: true;
+                enabled: root.action-enabled; clicked => { root.action-clicked(); }
+            }
+        }
+    }
+    tab := HeaderTab { x: parent.width - self.width; y: 0px; }
+    HeaderTab {
+        x: tab.x; y: tab.y;
+        fill: Look.light ? #000000 : #ffffff;
+        stroke: transparent;
+        opacity: close.depressed ? 0.26 : close.has-hover ? 0.15 : 0;
+        animate opacity { duration: Look.quick; easing: ease-out; }
+    }
+    close := GlassButton {
+        x: tab.x; y: tab.y; size: tab.height; width: tab.width;
+        background: transparent; border-radius: 12px;
+        icon: "\u{e711}"; icon-size: 12px; hint: T.common-close;
+        clicked => { root.closed(); }
     }
 }
 // Opens above the button that belongs to it, and is as high as what it holds.
 export component Popup inherits Rectangle {
     in property <bool> open;
     in property <string> title;
+    in property <string> icon;
     in property <length> wide: 480px;
     // The middle of the button, and the lowest place the popup may reach.
     in property <length> above;
@@ -1453,39 +1685,71 @@ export component Popup inherits Rectangle {
     in property <string> action-keys;
     in property <bool> action-enabled: true;
     callback action-clicked();
+    // Decision panels keep their actions visible while long notes scroll.
+    in property <string> decision-icon;
+    in property <string> accept-text;
+    in property <string> dismiss-text;
+    in property <float> decision-progress: -1;
+    callback accepted();
     callback closed();
-    public function take-keyboard() { close.take-keyboard(); }
+    public function take-keyboard() { heading.take-keyboard(); }
     // The next Tab goes to the first button.
-    public function take-start() { begin.focus(); }
+    public function take-start() { heading.take-start(); }
     // Not there while closed, so that the keyboard does not find it.
     visible: self.opacity > 0;
     opacity: self.open ? 1 : 0;
     animate opacity { duration: Look.quick; }
     accessible-role: groupbox;
     accessible-label: root.title;
-    Glass {
+    Rectangle {
         property <length> away: root.open ? 0px : 8px;
         animate away { duration: Look.quick; easing: ease-out; }
         width: min(root.width - 32px, root.wide);
-        height: min(root.bottom - root.top, 52px + content.preferred-height);
+        height: min(root.bottom - root.top, 44px + content.preferred-height + (root.decision-icon != "" ? 52px : 0px));
         x: max(16px, min(root.width - self.width - 16px, root.above - self.width / 2));
         y: root.bottom - self.height + self.away;
+        PromptFrame { panel: true; icon: root.decision-icon; progress: root.opacity; }
         TouchArea { scroll-event(event) => { accept } }
         VerticalLayout {
-            HorizontalLayout {
-                height: 52px;
-                padding: 8px;
-                padding-left: 18px;
-                begin := FocusScope { width: 0px; focus-on-click: false; }
-                Silent { accessible-role: none; text: root.title; font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
-                if root.action != "": VerticalLayout { alignment: center; GlassButton { icon: root.action-icon; icon-size: 13px; size: 30px; hint: root.action; keys-name: root.action-keys; primary: true; enabled: root.action-enabled && root.open; clicked => { root.action-clicked(); } } }
-                if root.action != "": Rectangle { width: 8px; }
-                close := GlassButton { icon: "\u{e711}"; icon-size: 12px; hint: T.common-close; clicked => { root.closed(); } }
+            y: 0px;
+            height: parent.height - (root.decision-icon != "" ? 52px : 0px);
+            heading := PanelHeading {
+                title: root.title; icon: root.icon;
+                action: root.action; action-icon: root.action-icon; action-keys: root.action-keys;
+                action-enabled: root.action-enabled && root.open;
+                action-clicked => { root.action-clicked(); }
+                closed => { root.closed(); }
             }
             ScrollView {
                 vertical-stretch: 1;
-                content := VerticalLayout { alignment: start; padding: 14px; padding-top: 0px; spacing: 10px; @children }
+                content := VerticalLayout { alignment: start; padding: 14px; padding-top: 10px; spacing: 8px; @children }
             }
+        }
+        if root.decision-icon != "": HorizontalLayout {
+            y: parent.height - 52px;
+            height: 52px;
+            alignment: end;
+            padding: 9px;
+            spacing: 8px;
+            if root.decision-progress >= 0: HorizontalLayout {
+                width: 250px;
+                spacing: 9px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 4px; border-radius: 2px; background: Look.edge;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * min(root.decision-progress, 1);
+                            border-radius: 2px;
+                            background: Look.accent;
+                        }
+                    }
+                }
+                Label { width: 48px; text: round(min(root.decision-progress, 1) * 100) + " %"; }
+            }
+            PromptButton { text: root.dismiss-text; enabled: root.open; clicked => { root.closed(); } }
+            if root.accept-text != "": PromptButton { text: root.accept-text; primary: true; enabled: root.open; clicked => { root.accepted(); } }
         }
     }
 }
@@ -1493,14 +1757,15 @@ export component Popup inherits Rectangle {
 export component SidePanel inherits Rectangle {
     in property <bool> open;
     in property <string> title;
+    in property <string> icon;
     in property <length> space-below;
     // The title was taken with the mouse and pulled away.
     // Where its corner would be now, and where in the title the mouse is.
     callback pulled(length, length, length, length);
     out property <bool> title-pressed: title-area.pressed;
     callback closed();
-    public function take-keyboard() { close.take-keyboard(); }
-    Glass {
+    public function take-keyboard() { heading.take-keyboard(); }
+    Rectangle {
         width: min(root.width - 32px, 400px);
         height: max(120px, root.height - 56px - root.space-below);
         y: 52px;
@@ -1510,9 +1775,11 @@ export component SidePanel inherits Rectangle {
         animate x { duration: Look.slide; easing: ease-out-quart; }
         accessible-role: groupbox;
         accessible-label: root.title;
+        PromptFrame { panel: true; }
         TouchArea { scroll-event(event) => { accept } }
         VerticalLayout {
             title-area := TouchArea {
+                height: 44px;
                 property <bool> gone;
                 mouse-cursor: self.pressed ? grabbing : grab;
                 pointer-event(event) => { if event.kind == PointerEventKind.down { self.gone = false; } }
@@ -1522,16 +1789,14 @@ export component SidePanel inherits Rectangle {
                         root.pulled(self.absolute-position.x + self.mouse-x - self.pressed-x, self.absolute-position.y + self.mouse-y - self.pressed-y, self.pressed-x, self.pressed-y);
                     }
                 }
-                HorizontalLayout {
-                    padding: 8px;
-                    padding-left: 18px;
-                    Silent { accessible-role: none; text: root.title; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
-                    close := GlassButton { icon: "\u{e711}"; hint: T.common-close; clicked => { root.closed(); } }
+                heading := PanelHeading {
+                    title: root.title; icon: root.icon;
+                    closed => { root.closed(); }
                 }
             }
             ScrollView {
                 vertical-stretch: 1;
-                VerticalLayout { alignment: start; padding: 14px; padding-top: 4px; spacing: 10px; @children }
+                VerticalLayout { alignment: start; padding: 14px; padding-top: 10px; spacing: 8px; @children }
             }
         }
     }

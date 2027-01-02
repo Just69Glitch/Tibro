@@ -113,6 +113,8 @@ struct Delivery {
     /// what came under any of their keys may still be shown.
     flow_from: u64,
     video_ready: bool,
+    // Survives a UI drain. An empty pending slot does not mean the picture never arrived.
+    received_video: bool,
     video: Option<OwnedVideoFrame>,
     captions: Option<SubtitleFrame>,
     caption_target: (u64, u64),
@@ -161,6 +163,7 @@ impl LatestFrame {
                 key,
                 flow_from: key.transition,
                 video_ready: true,
+                received_video: false,
                 video: None,
                 captions: None,
                 caption_target: (0, 0),
@@ -305,6 +308,7 @@ impl LatestFrame {
         state.clear_video |= state.key.session != new.session;
         state.key = new;
         state.flow_from = new.transition;
+        state.received_video = false;
         if let Some(t) = &mut state.timing {
             t.advance(new);
         }
@@ -373,6 +377,10 @@ impl LatestFrame {
         if retry {
             self.1.notify(key);
         }
+    }
+    pub(crate) fn missing_picture(&self, key: PresentationKey) -> bool {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.key == key && !state.received_video
     }
     pub fn video_ready(&self) -> bool {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).video_ready
@@ -489,6 +497,7 @@ impl LatestFrame {
             t.video(key, &frame, origin);
         }
         state.pending_origin = None;
+        state.received_video = true;
         let discarded = state.video.replace(frame);
         if discarded.is_some() {
             state.stats.dropped_frames += 1;

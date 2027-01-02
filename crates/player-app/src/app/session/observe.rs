@@ -32,6 +32,68 @@ impl State {
             return;
         }
         self.observe_with_rate(snapshot, accepted_rate);
+        self.check_first_picture(Instant::now());
+    }
+
+    /// A pipeline can finish preroll without delivering a usable stamped picture.
+    /// Re-preroll the same paused position once. Do not start the clock, consume
+    /// a manual seek, or retry an old position after its owner has changed.
+    fn check_first_picture(&mut self, now: Instant) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if matches!(active.first_picture, FirstPicture::Done) {
+            return;
+        }
+        let Some(snapshot) = self.snapshot.as_ref() else {
+            return;
+        };
+        if snapshot.session != active.session || active.closing || self.shutdown {
+            active.first_picture = FirstPicture::Done;
+            return;
+        }
+        if snapshot.phase != LivePhase::Ready {
+            return;
+        }
+        let watch = std::mem::replace(&mut active.first_picture, FirstPicture::Done);
+        let Some(timeline) = &snapshot.timeline else {
+            return;
+        };
+        let current = key(timeline.key);
+        if snapshot.stopped.is_some()
+            || snapshot.ended
+            || timeline.state != PlaybackState::Paused
+            || snapshot.native_playback_state != Some(PlaybackState::Paused)
+            || timeline.duration.is_some_and(|d| timeline.position >= d)
+            || self.play_request.is_some()
+            || !self.desired_paused
+            || self.optimistic_seek.is_some()
+            || self.commands.pending_seek().is_some()
+            || !self.delivery.missing_picture(current)
+        {
+            return;
+        }
+        match watch {
+            FirstPicture::Opening => {
+                if snapshot
+                    .media_info
+                    .as_ref()
+                    .is_some_and(|m| m.tracks.iter().any(|t| t.kind == TrackKind::Video))
+                {
+                    active.first_picture = FirstPicture::Waiting(current, timeline.position, now);
+                }
+            }
+            FirstPicture::Waiting(expected, position, since)
+                if expected == current && position == timeline.position =>
+            {
+                if now.duration_since(since) < Duration::from_millis(500) {
+                    active.first_picture = watch;
+                } else if self.commands.can_accept(&LiveAction::Seek(position)) {
+                    self.queue(LiveAction::Seek(position));
+                }
+            }
+            _ => {}
+        }
     }
 
     pub(in crate::app) fn needs_rate_snapshot(&self) -> bool {

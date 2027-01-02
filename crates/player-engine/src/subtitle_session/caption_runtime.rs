@@ -63,6 +63,10 @@ pub struct CaptionRuntime {
     output_limit: (usize, usize),
 }
 impl CaptionRuntime {
+    pub(crate) fn plain_text(&self) -> bool {
+        matches!(self.scan.input, super::CaptionInput::Raw(_))
+    }
+
     pub fn new(scan: CaptionScan) -> Result<Self, CaptionFailure> {
         Self::new_profiled(scan, Profiler::default())
     }

@@ -284,6 +284,10 @@ pub struct ExternalRuntime {
     output_limit: (usize, usize),
 }
 impl ExternalRuntime {
+    pub(crate) fn plain_text(&self) -> bool {
+        matches!(self.prepared.data, Data::Packets(_))
+    }
+
     pub fn new(mut prepared: PreparedExternal) -> Result<Self, CaptionFailure> {
         prepared.validate()?;
         prepared._lease.take(); // immutable owned snapshot after protected owner commit

@@ -376,6 +376,12 @@ impl State {
         let cancel = self.processing_settings.coordinator.cancellation(&d)?;
         Some((d, cancel))
     }
+    /// A lookup or a prompt alone is not an active preparation.
+    pub(in crate::app) fn playlist_preparation(&self) -> Option<&PreparationTarget> {
+        let directive = self.processing_settings.coordinator.in_flight()?;
+        self.processing_directive_current(directive)
+            .then_some(&directive.target)
+    }
     pub(super) fn processing_directive_current(&self, d: &PreparationDirective) -> bool {
         if self.shutdown
             || self.processing_settings.pending.is_some()

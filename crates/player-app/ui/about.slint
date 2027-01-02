@@ -1,0 +1,162 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Look, GlassButton, GlassSwitch, Head, Note, Label, Words } from "glass.slint";
+import { T, BuildInfo } from "texts.slint";
+
+component Surface inherits Rectangle {
+    background: Look.fill;
+    border-radius: 14px;
+    border-color: Look.line;
+    border-width: 1px;
+    VerticalLayout { padding: 16px; spacing: 12px; @children }
+}
+
+component Divider inherits Rectangle { height: 1px; background: Look.line; }
+
+component ComponentList inherits VerticalLayout {
+    in property <[{glyph: string, package: string, number: string}]> items;
+    spacing: 10px;
+    for item in root.items: HorizontalLayout {
+        spacing: 9px;
+        height: 24px;
+        Text {
+            width: 20px;
+            font-family: Look.icon-font;
+            text: item.glyph;
+            font-size: 15px;
+            color: Look.soft;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+        Label { text: item.package; horizontal-stretch: 1; }
+        Label { text: item.number; color: Look.ink; font-weight: 600; horizontal-alignment: right; }
+    }
+}
+
+export component AboutPage inherits VerticalLayout {
+    in property <string> version;
+    in property <string> credit;
+    in property <bool> possible;
+    in property <bool> busy;
+    in property <bool> current;
+    in property <string> message;
+    in property <string> available-version;
+    // Player update state: idle, available, downloading or ready to install.
+    in property <int> state;
+    in-out property <bool> automatic;
+    in-out property <bool> beta;
+    callback check();
+    callback changed-settings();
+    callback changed-beta();
+
+    private property <bool> failure: !root.busy && !root.current && root.message != "";
+    private property <string> status: !root.possible ? T.settings-about-unavailable
+        : root.busy ? (root.state == 2 ? T.settings-about-downloading : T.settings-about-checking)
+        : root.failure ? Words.say(root.message, T.language)
+        : root.state == 3 ? T.update-update-ready
+        : root.state == 1 ? T.update-tibro-is-here(root.available-version)
+        : root.current ? T.update-up-to-date : "";
+    private property <[{glyph: string, package: string, number: string}]> media: [
+        { glyph: "\u{e714}", package: "GStreamer", number: BuildInfo.gstreamer },
+        { glyph: "\u{e8b2}", package: "FFmpeg", number: BuildInfo.ffmpeg },
+        { glyph: "\u{e7f0}", package: "libass", number: BuildInfo.libass }
+    ];
+    private property <[{glyph: string, package: string, number: string}]> rendering: [
+        { glyph: "\u{e8a1}", package: "Slint", number: BuildInfo.ui },
+        { glyph: "\u{e950}", package: "wgpu", number: BuildInfo.gpu },
+        { glyph: "\u{e790}", package: "femtovg", number: BuildInfo.vector }
+    ];
+
+    spacing: 10px;
+    Head { icon: "\u{e946}"; text: T.settings-about-about-tibro; }
+    summary := Surface {
+        private property <string> check-label: T.settings-about-look-now;
+        private property <string> action: root.state == 0 ? self.check-label : T.settings-about-review;
+        background: @linear-gradient(110deg, Look.accent.with-alpha(0.14), Look.fill 72%);
+        border-color: Look.accent.with-alpha(0.25);
+        HorizontalLayout {
+            spacing: 14px;
+            Image { source: Look.logo; width: 56px; height: 56px; accessible-role: none; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Label { text: Look.app-name; font-size: 24px; font-weight: 600; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Label { text: T.common-version-number(root.version); }
+                    if root.possible: Rectangle {
+                        border-radius: 9px;
+                        background: Look.accent.with-alpha(0.15);
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px;
+                            Label {
+                                text: root.beta ? T.settings-about-beta : T.settings-about-stable;
+                                color: Look.accent;
+                                font-size: 12px; font-weight: 600;
+                            }
+                        }
+                    }
+                }
+            }
+            if !Look.narrow && root.possible: VerticalLayout {
+                alignment: center;
+                GlassButton {
+                    primary: true; size: 38px; icon: root.state == 0 ? "\u{e72c}" : "\u{e896}";
+                    text: summary.action; enabled: !root.busy; clicked => { root.check(); }
+                }
+            }
+        }
+        if Look.narrow && root.possible: GlassButton {
+            primary: true; size: 38px; horizontal-stretch: 1;
+            icon: root.state == 0 ? "\u{e72c}" : "\u{e896}";
+            text: summary.action; enabled: !root.busy; clicked => { root.check(); }
+        }
+        if root.status != "": HorizontalLayout {
+            spacing: 8px;
+            Text {
+                accessible-role: none;
+                font-family: Look.icon-font; font-size: 15px;
+                color: root.failure ? Look.loud : root.current ? (Look.light ? #19704b : #7cd9af) : Look.accent;
+                text: !root.possible ? "\u{e946}" : root.busy ? "\u{e895}" : root.failure ? "\u{e7ba}" : root.current ? "\u{e73e}" : "\u{e896}";
+                vertical-alignment: center;
+            }
+            Note {
+                horizontal-stretch: 1;
+                text: root.status; color: Look.ink; font-size: 13px;
+                accessible-live-region: AccessibleLiveness.polite;
+            }
+        }
+    }
+    if root.possible: Head { icon: "\u{e895}"; text: T.settings-about-updates; }
+    if root.possible: Surface {
+        GlassSwitch { text: T.settings-about-look-new-versions; detail: T.settings-about-look-new-versions-hint;
+            checked <=> root.automatic; toggled => { root.changed-settings(); }
+        }
+        Divider {}
+        GlassSwitch { text: T.settings-about-beta-versions-too; detail: T.settings-about-beta-versions-too-hint;
+            checked <=> root.beta; enabled: !root.busy;
+            toggled => { root.changed-settings(); root.changed-beta(); }
+        }
+    }
+    Head { icon: "\u{e74c}"; text: T.settings-about-components; }
+    Surface {
+        HorizontalLayout {
+            spacing: 20px;
+            ComponentList { items: root.media; horizontal-stretch: 1; }
+            if !Look.narrow: Rectangle { width: 1px; background: Look.line; }
+            if !Look.narrow: ComponentList { items: root.rendering; horizontal-stretch: 1; }
+        }
+        if Look.narrow: Divider {}
+        if Look.narrow: ComponentList { items: root.rendering; }
+    }
+    Head { icon: "\u{e8a5}"; text: T.settings-about-credits; }
+    Surface {
+        Note { text: T.settings-about-license; }
+        // Preserve the standard attribution and the complete project NOTICE.
+        AboutSlint { height: 130px; }
+        Divider {}
+        Note { text: root.credit; }
+    }
+}

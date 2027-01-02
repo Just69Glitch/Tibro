@@ -1,6 +1,7 @@
-//! Minimal maintained playlist diagnostic; final layout stays downstream of M6.
+//! Playlist controls, playback state and the visible page of posters.
 use super::shortcut_frontend::{Input, Pending};
 use super::*;
+use crate::PlaylistPlayback;
 use crate::playback_playlist::{DetailsStatus, PlaylistDetails};
 use crate::words::{key, with};
 use player_state::{
@@ -19,7 +20,7 @@ pub(in crate::app) struct Settings {
     pub(in crate::app) invalidated: bool,
     pub(in crate::app) queued_current_hidden: bool,
     sync_key: Option<(u64, u64, usize, bool)>,
-    publish_key: Option<(u64, u64, u64, u64, usize)>,
+    pub(super) publish_key: Option<(u64, u64, u64, u64, usize)>,
     /// The key and the text of the entry whose details are open.
     more: (String, String),
 }
@@ -428,6 +429,107 @@ pub(in crate::app) fn clear_images(window: &PlayerWindow, state: &mut State) {
         state.playlist_view.invalidated = false;
     }
 }
+/// A missing poster alone says nothing about the file. A previously decoded
+/// poster also cannot make a disconnected drive available again.
+fn row_status(
+    readiness: &Readiness,
+    why: Option<Stopped>,
+    poster: Option<&player_thumbnails::client::SlotState>,
+    previews: bool,
+) -> &'static str {
+    use player_thumbnails::client::SlotState;
+    match (readiness, poster) {
+        (Readiness::Failed(_), _) => match why {
+            Some(Stopped::FileGone) => "File gone",
+            Some(Stopped::DriveGone) => "Drive gone",
+            _ => "Metadata failed",
+        },
+        (_, Some(SlotState::Ready)) => "Ready",
+        (_, Some(SlotState::Unavailable)) => "Unavailable",
+        (Readiness::Pending, _) => "Metadata pending",
+        (Readiness::Ready, _) if previews => "Poster pending",
+        (Readiness::Ready, _) => "Previews disabled",
+    }
+}
+
+/// A selected row can outlive its session. Never use a previous session's
+/// pause flag or the availability of a poster as evidence of playback.
+fn playback(state: &State) -> PlaylistPlayback {
+    use PlaylistPlayback as Mark;
+    if state.shutdown || state.target.is_none() {
+        return Mark::Idle;
+    }
+    if state.pending.is_some() {
+        return Mark::Opening;
+    }
+    let Some(snapshot) = state
+        .snapshot
+        .as_ref()
+        .filter(|s| s.session.0 == state.delivery.accepted_key().session)
+    else {
+        return if state.active.as_ref().is_some_and(|a| !a.closing) {
+            Mark::Opening
+        } else if state.error.is_some() {
+            Mark::Failed
+        } else {
+            Mark::Idle
+        };
+    };
+    match snapshot.stopped {
+        Some(Stopped::FileGone) => return Mark::Missing,
+        Some(Stopped::DriveGone) => return Mark::Offline,
+        Some(Stopped::Unreadable) => return Mark::Failed,
+        None => {}
+    }
+    match snapshot.phase {
+        LivePhase::Opening => Mark::Opening,
+        LivePhase::Failed => Mark::Failed,
+        LivePhase::Closed => Mark::Idle,
+        LivePhase::Ready if snapshot.ended => Mark::Finished,
+        LivePhase::Ready => match snapshot
+            .timeline
+            .as_ref()
+            .map(|t| t.state)
+            .or(snapshot.native_playback_state)
+        {
+            Some(PlaybackState::Playing) => Mark::Playing,
+            Some(PlaybackState::Paused) => Mark::Paused,
+            Some(PlaybackState::Closed) => Mark::Idle,
+            Some(PlaybackState::NeedsOutputRecovery | PlaybackState::TransitionFailed) => {
+                Mark::Failed
+            }
+            None => Mark::Opening,
+        },
+    }
+}
+
+/// Publish independently of the cached poster model. A transport change
+/// must not replace the list, interrupt a drag or restart image decoding.
+fn show_activity(window: &PlayerWindow, state: &State, current: Option<&EntryToken>) {
+    let active = current.filter(|_| state.playlist_view.open && !state.shutdown);
+    let mark = active.map_or(PlaylistPlayback::Idle, |_| playback(state));
+    if window.get_playlist_playback() != mark {
+        window.set_playlist_playback(mark);
+    }
+    let mut preparing = String::new();
+    if state.playlist_view.open
+        && !state.shutdown
+        && let Some(target) = state.playlist_preparation()
+    {
+        use crate::processing_coordinator::PreparationTarget;
+        match target {
+            PreparationTarget::Idle { occurrence, .. } => preparing = token_key(occurrence),
+            PreparationTarget::Active(_) => {
+                if let Some(token) = active {
+                    preparing = token_key(token);
+                }
+            }
+        }
+    }
+    if window.get_playlist_preparing().as_str() != preparing {
+        window.set_playlist_preparing(preparing.into());
+    }
+}
 pub(in crate::app) fn display(window: &PlayerWindow, state: &mut State) {
     window.set_playlist_panel_open(state.playlist_view.open && !state.playlist_view.apart);
     window.set_playlist_apart(state.playlist_view.open && state.playlist_view.apart);
@@ -440,9 +542,15 @@ pub(in crate::app) fn display(window: &PlayerWindow, state: &mut State) {
         .map_or(0, |runtime| runtime.playlist().entries().len());
     let current = (state.playlist.as_ref()).and_then(|runtime| {
         let list = runtime.playlist();
-        list.token(list.current()?.id())
+        let current = list.current()?;
+        if state.target.as_ref() != Some(current.target()) {
+            return None;
+        }
+        let bound = runtime.current_poster_token()?;
+        list.token(current.id()).filter(|t| t == &bound)
     });
     window.set_playlist_current_key(current.as_ref().map(token_key).unwrap_or_default().into());
+    show_activity(window, state, current.as_ref());
     window.set_playlist_count(count as i32);
     window.set_playlist_start(state.playlist_view.start.min(count) as i32);
     window.set_playlist_status(
@@ -545,25 +653,12 @@ pub(in crate::app) fn display(window: &PlayerWindow, state: &mut State) {
                     .take(256)
                     .collect::<String>()
                     .into(),
-                state: match image.map(|(_, state, _)| state) {
-                    Some(player_thumbnails::client::SlotState::Ready) => "Ready",
-                    Some(player_thumbnails::client::SlotState::Unavailable) => "Unavailable",
-                    _ => match entry.readiness() {
-                        Readiness::Pending => "Metadata pending",
-                        Readiness::Failed(_) => match state.absent.why(entry.id()) {
-                            Some(Stopped::FileGone) => "File gone",
-                            Some(Stopped::DriveGone) => "Drive gone",
-                            _ => "Metadata failed",
-                        },
-                        Readiness::Ready => {
-                            if state.thumbnails.is_some() {
-                                "Poster pending"
-                            } else {
-                                "Previews disabled"
-                            }
-                        }
-                    },
-                }
+                state: row_status(
+                    entry.readiness(),
+                    state.absent.why(entry.id()),
+                    image.map(|(_, state, _)| state),
+                    state.thumbnails.is_some(),
+                )
                 .into(),
                 poster: (image.map(|(_, _, image)| image.clone()))
                     .filter(|image| image.size().width > 0)

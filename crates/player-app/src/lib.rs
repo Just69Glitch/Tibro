@@ -17,8 +17,8 @@ mod generated_ui {
 }
 pub use generated_ui::{
     AudioTrackRow, CaptionLayer, FilmFact, FilmWindow, KeyNames, Look, OnlineSubtitleRow, Paint,
-    PlayerWindow, PlaylistDiagnosticRow, PlaylistWindow, SettingsWindow, ShortcutRow, StorageFilm,
-    StorageRow, SubtitleTrackRow, T, Words,
+    PlayerWindow, PlaylistDiagnosticRow, PlaylistPlayback, PlaylistWindow, SettingsWindow,
+    ShortcutRow, StorageFilm, StorageRow, SubtitleTrackRow, T, Words,
 };
 
 pub use player_subtitles as subtitles;

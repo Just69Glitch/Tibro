@@ -1,5 +1,6 @@
-import { ScrollView, Palette, AboutSlint } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Look, GlassButton, GlassSwitch, ColorField, Label, Silent, Note, Head, Field, Amount, Measure, Choice, TextField, Group, TopBar, BarButton, Buttons, Card, ResetPage, Tip, ColorArea, ColorNumber, Dialog, MarkSign, MarkColorTiles, MarkShapes, MarkShape, Paint, SettingName, Words } from "glass.slint";
+import { AboutPage } from "about.slint";
 import { T } from "texts.slint";
 
 // `changed` is set if the user chose the keys.
@@ -19,6 +20,9 @@ export component SettingsWindow inherits Window {
     in property <string> version;
     in property <bool> update-possible;
     in property <bool> update-busy;
+    in property <bool> update-current;
+    in property <int> update-state;
+    in property <string> update-version;
     in property <string> update-message;
     in-out property <bool> look-for-updates: true;
     callback update-look-requested(bool);
@@ -34,10 +38,17 @@ export component SettingsWindow inherits Window {
     property <color> mark-paint;
     // The dialog has a colour of its own: nothing is changed before it is confirmed.
     property <bool> mark-dialog;
+    property <int> reset-page: -1;
+    property <bool> storage-question;
+    property <bool> forget-all;
+    function ask-storage(forget: bool) { root.forget-all = forget; root.storage-question = true; }
+    function close-question() { root.storage-question = false; root.reset-page = -1; first-key.focus(); }
+    changed derived-cache-controls-enabled => { if !root.derived-cache-controls-enabled && root.storage-question { root.close-question(); } }
     property <bool> mark-new;
     function open-mark-dialog(new: bool) {
         root.mark-new = new;
         root.mark-paint = new ? Look.accent : root.mark-colors[root.mark-color-at];
+        mark-number.reset-text();
         root.mark-dialog = true;
     }
     function close-mark-dialog() { root.mark-dialog = false; first-key.focus(); }
@@ -250,8 +261,11 @@ export component SettingsWindow inherits Window {
         { page: 5, part: T.settings-storage-folder-prepared-files, name: "" },
         { page: 5, part: T.settings-storage-earlier-folders, name: "" },
         { page: 6, part: T.settings-details-details-fault-finding, name: T.settings-details-show-details-over-film },
-        { page: 7, part: T.settings-about-about-tibro, name: T.settings-about-look-new-versions },
-        { page: 7, part: T.settings-about-about-tibro, name: T.settings-about-beta-versions-too },
+        { page: 7, part: T.settings-about-about-tibro, name: T.settings-about-look-now },
+        { page: 7, part: T.settings-about-updates, name: T.settings-about-look-new-versions },
+        { page: 7, part: T.settings-about-updates, name: T.settings-about-beta-versions-too },
+        { page: 7, part: T.settings-about-components, name: "" },
+        { page: 7, part: T.settings-about-credits, name: "" },
     ];
     // A new page is there a moment later, and only then a name in it can say where it is.
     property <bool> seek-soon;
@@ -267,7 +281,7 @@ export component SettingsWindow inherits Window {
             pages.show(self.found-at - pages.absolute-position.y);
         }
     }
-    changed settings-shown => { pages.content-y = 0; }
+    changed settings-shown => { root.storage-question = false; root.reset-page = -1; pages.content-y = 0; }
     function show-settings(page: int) {
         root.settings-page = page;
         root.settings-search = "";
@@ -279,7 +293,7 @@ export component SettingsWindow inherits Window {
     function save-previews() { root.thumbnail-preferences-save-requested(root.thumbnail-preview-mode, root.thumbnail-preview-enabled, root.thumbnail-timeline-mode, root.thumbnail-timeline-enabled); }
     function shortcut-wait(place: int) { root.shortcut-clash = -1; root.shortcut-problem = ""; root.shortcut-capture = place; }
     // Nothing is searched for and no key is waited for when it opens again.
-    public function open-again() { root.mark-dialog = false; root.settings-search = ""; Look.found = ""; root.shortcut-wait(-1); first-key.focus(); root.sound-outputs-refresh-requested(); }
+    public function open-again() { root.storage-question = false; root.reset-page = -1; root.mark-dialog = false; root.settings-search = ""; Look.found = ""; root.shortcut-wait(-1); first-key.focus(); root.sound-outputs-refresh-requested(); }
     title: T.common-settings;
     no-frame: true;
     resize-border-width: 6px;
@@ -290,7 +304,9 @@ export component SettingsWindow inherits Window {
     background: Look.solid;
     default-font-family: "Segoe UI Variable";
     forward-focus: first-key;
-    function show-look() { Look.light = root.light; Look.reduced-motion = root.reduced-motion; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed glass => { root.show-look(); }
+    changed transparency => { root.show-look(); }
+    function show-look() { Look.glass = root.glass && root.transparency; Look.light = root.light; Look.reduced-motion = root.reduced-motion; Palette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
     changed width => { Look.narrow = self.width < 800px; }
     changed light => { root.show-look(); }
     changed reduced-motion => { root.show-look(); }
@@ -525,7 +541,7 @@ export component SettingsWindow inherits Window {
                                     spacing: 10px;
                                     Label { text: row.name; horizontal-stretch: 1; }
                                     Label { text: row.size; color: Look.soft; }
-                                    GlassButton { icon: "\u{e74d}"; hint: T.common-delete; enabled: root.derived-cache-controls-enabled && row.part > 0; clicked => { root.derived-cache-clear-requested(row.scope); } }
+                                    GlassButton { icon: "\u{e74d}"; danger: true; hint: T.common-delete; enabled: root.derived-cache-controls-enabled && row.part > 0; clicked => { root.derived-cache-clear-requested(row.scope); } }
                                 }
                                 Rectangle {
                                     height: 4px;
@@ -535,8 +551,7 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                             Buttons {
-                                GlassButton { text: T.settings-storage-delete-files-video; enabled: root.derived-cache-controls-enabled && root.ready; clicked => { root.derived-cache-clear-requested(3); } }
-                                GlassButton { text: T.settings-storage-delete-everything; enabled: root.derived-cache-controls-enabled; clicked => { root.derived-cache-clear-requested(4); } }
+                                GlassButton { icon: "\u{e74d}"; danger: true; text: T.settings-storage-delete-everything; enabled: root.derived-cache-controls-enabled; clicked => { root.ask-storage(false); } }
                                 if root.derived-cache-cancel-enabled: GlassButton { text: T.common-stop; clicked => { root.derived-cache-cancel-requested(); } }
                             }
                             if root.ready && !root.paused: Note { text: T.settings-storage-pause-to-delete; }
@@ -545,10 +560,7 @@ export component SettingsWindow inherits Window {
                             Head { icon: "\u{e81c}"; text: T.settings-storage-remembered-films; }
                             Note { text: T.settings-storage-remembered-films-hint; }
                             Buttons {
-                                property <bool> sure;
-                                Timer { interval: 5s; running: parent.sure; triggered => { parent.sure = false; } }
-                                GlassButton { text: T.settings-storage-forget-this-film; enabled: root.derived-cache-controls-enabled && root.ready; clicked => { root.forget-requested(false); } }
-                                GlassButton { text: parent.sure ? T.settings-storage-forget-all-confirm : T.settings-storage-forget-all-films; primary: parent.sure; enabled: root.derived-cache-controls-enabled; clicked => { if parent.sure { root.forget-requested(true); } parent.sure = !parent.sure; } }
+                                GlassButton { icon: "\u{e81c}"; danger: true; text: T.settings-storage-forget-all-films; enabled: root.derived-cache-controls-enabled; clicked => { root.ask-storage(true); } }
                             }
                             Head { icon: "\u{e8b2}"; text: T.settings-storage-films-prepared-files; }
                             if root.storage-films.length == 0: Note { text: T.settings-storage-none-yet; }
@@ -567,13 +579,13 @@ export component SettingsWindow inherits Window {
                                             Label { text: film.folder; color: Look.soft; font-size: 12px; overflow: elide; }
                                         }
                                         Label { text: film.size; color: Look.soft; }
-                                        GlassButton { icon: "\u{e74d}"; hint: T.common-delete; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(film.path); } }
+                                        GlassButton { icon: "\u{e74d}"; danger: true; hint: T.common-delete; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(film.path); } }
                                     }
                                 }
                             }
                             Buttons {
                                 if root.storage-films.length > 10: GlassButton { text: root.all-films ? T.settings-storage-show-fewer : T.settings-storage-show-all(root.storage-films.length); clicked => { root.all-films = !root.all-films; } }
-                                if root.storage-films.length > 0: GlassButton { text: T.settings-storage-delete-files-films-gone; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(""); } }
+                                if root.storage-films.length > 0: GlassButton { danger: true; text: T.settings-storage-delete-files-films-gone; enabled: root.derived-cache-controls-enabled; clicked => { root.storage-film-delete-requested(""); } }
                             }
                             Head { icon: "\u{e8b7}"; text: T.settings-storage-folder-prepared-files; }
                             Card {
@@ -624,29 +636,57 @@ export component SettingsWindow inherits Window {
                             }
                             Note { text: Words.say(root.cache-history-status, T.language); }
                         }
-                        if root.settings-shown == 7: VerticalLayout {
-                            spacing: 10px;
-                            Head { icon: "\u{e897}"; text: T.settings-about-about-tibro; }
-                            HorizontalLayout { alignment: start; Image { accessible-role: none; source: Look.logo; width: 72px; height: 72px; } }
-                            Label { text: T.common-version-number(root.version); }
-                            if root.update-possible: GlassSwitch { text: T.settings-about-look-new-versions; detail: T.settings-about-look-new-versions-hint; checked <=> root.look-for-updates; toggled => { root.interface-changed(); } }
-                            if root.update-possible: GlassSwitch { text: T.settings-about-beta-versions-too; detail: T.settings-about-beta-versions-too-hint; checked <=> root.beta-updates; toggled => { root.interface-changed(); root.update-beta-chosen(); } }
-                            if root.update-possible: Buttons {
-                                GlassButton { text: root.update-busy ? T.common-one-moment : T.settings-about-look-now; enabled: !root.update-busy; clicked => { root.update-look-requested(true); } }
-                            }
-                            if root.update-message != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.update-message, T.language); }
-                            Note { text: T.settings-about-license; }
-                            // The licence of Slint asks for this picture.
-                            AboutSlint { height: 130px; }
-                            Note { text: root.credit; }
+                        if root.settings-shown == 7: AboutPage {
+                            version: root.version; credit: root.credit;
+                            possible: root.update-possible; busy: root.update-busy;
+                            current: root.update-current; message: root.update-message;
+                            state: root.update-state; available-version: root.update-version;
+                            automatic <=> root.look-for-updates;
+                            beta <=> root.beta-updates;
+                            check => { root.update-look-requested(true); }
+                            changed-settings => { root.interface-changed(); }
+                            changed-beta => { root.update-beta-chosen(); }
                         }
-                        if root.settings-shown >= 0 && root.settings-shown < 6: ResetPage { page: root.settings-shown; confirmed => { root.settings-reset-requested(root.settings-shown); } }
+                        if root.settings-shown >= 0 && root.settings-shown < 6: ResetPage { requested => { root.reset-page = root.settings-shown; } }
                     }
                 }
             }
         }
     }
-    if root.mark-dialog: Dialog {
+    Dialog {
+        open: root.reset-page >= 0 && root.reset-page == root.settings-shown;
+        y: 40px;
+        height: root.height - 40px;
+        danger: true;
+        title: T.settings-reset;
+        confirm: T.settings-reset-confirm;
+        Note { font-size: 13px; text: T.settings-reset-hint; }
+        cancelled => { root.close-question(); }
+        confirmed => {
+            if root.reset-page >= 0 && root.reset-page == root.settings-shown { root.settings-reset-requested(root.reset-page); }
+            root.close-question();
+        }
+    }
+    Dialog {
+        open: root.storage-question;
+        y: 40px;
+        height: root.height - 40px;
+        danger: true;
+        title: root.forget-all ? T.settings-storage-forget-all-films : T.settings-storage-delete-everything;
+        confirm: root.forget-all ? T.settings-storage-forget-all-confirm : T.common-delete;
+        Note { font-size: 13px; text: root.forget-all ? T.settings-storage-remembered-films-hint : T.settings-storage-prepared-files-hint; }
+        cancelled => { root.close-question(); }
+        confirmed => {
+            if root.storage-question && root.derived-cache-controls-enabled {
+                if root.forget-all { root.forget-requested(true); }
+                else { root.derived-cache-clear-requested(4); }
+            }
+            root.close-question();
+        }
+    }
+    Dialog {
+        open: root.mark-dialog;
+        wide: 309px;
         y: 40px;
         height: root.height - 40px;
         title: root.mark-new ? T.settings-marks-add-a-colour : T.settings-marks-change-the-colour;
@@ -660,11 +700,11 @@ export component SettingsWindow inherits Window {
         HorizontalLayout {
             spacing: 10px;
             // As it was, and as it will be.
-            if !root.mark-new: MarkSign { y: 7px; paint: root.mark-colors[root.mark-color-at]; size: 20px; }
+            if !root.mark-new && root.mark-color-at >= 0 && root.mark-color-at < root.mark-colors.length: MarkSign { y: 7px; paint: root.mark-colors[root.mark-color-at]; size: 20px; }
             if !root.mark-new: Text { text: "\u{e72a}"; font-family: Look.icon-font; accessible-role: none; font-size: 10px; color: Look.soft; vertical-alignment: center; }
             MarkSign { y: 7px; paint: root.mark-paint; size: 20px; }
             Label { horizontal-stretch: 1; text: Words.say(Paint.name(root.mark-paint), T.language); }
-            ColorNumber { width: 104px; label: T.common-colour; value <=> root.mark-paint; }
+            mark-number := ColorNumber { width: 104px; label: T.common-colour; value <=> root.mark-paint; }
         }
     }
     Rectangle { border-width: 1px; border-color: Look.edge; }

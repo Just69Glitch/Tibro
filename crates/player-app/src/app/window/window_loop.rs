@@ -689,9 +689,6 @@ impl Wires<'_> {
             on_audio_enable_requested,
             |index| Intent::TrackEnable(index)
         );
-        bind!(self, on_audio_solo_requested, |index| Intent::AudioSolo(
-            index
-        ));
         bind!(self, on_audio_all_requested, Intent::AudioAll);
         bind!(self, on_audio_none_requested, Intent::AudioNone);
         bind!(
@@ -710,9 +707,6 @@ impl Wires<'_> {
     fn bind_subtitles(&self) {
         bind!(self, on_subtitle_layer_enable_requested, |index| {
             Intent::LayerEnable(index)
-        });
-        bind!(self, on_subtitle_layer_solo_requested, |index| {
-            Intent::LayerSolo(index)
         });
         bind!(self, on_subtitle_layer_retry_requested, |index| {
             Intent::LayerRetry(index)

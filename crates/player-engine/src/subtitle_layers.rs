@@ -57,7 +57,16 @@ enum Runtime {
     Embedded(Box<CaptionRuntime>),
     External(Box<ExternalRuntime>),
 }
+mod placement;
+
 impl Runtime {
+    fn plain_text(&self) -> bool {
+        match self {
+            Self::Embedded(runtime) => runtime.plain_text(),
+            Self::External(runtime) => runtime.plain_text(),
+        }
+    }
+
     fn invalidate(&mut self) {
         match self {
             Self::Embedded(r) => r.invalidate(),
@@ -866,11 +875,15 @@ impl SubtitleLayers {
         dirty.then(|| SubtitleFrame {
             width: viewport.width,
             height: viewport.height,
-            images: self
-                .enabled
-                .iter()
-                .flat_map(|id| self.layers[self.index(id).unwrap()].output.iter().cloned())
-                .collect(),
+            images: placement::compose(
+                self.enabled.iter().map(|id| {
+                    let layer = &self.layers[self.index(id).unwrap()];
+                    let movable = layer.runtime.as_ref().is_some_and(Runtime::plain_text)
+                        && placement::automatic(&layer.snapshot.settings.style);
+                    (layer.output.as_slice(), movable)
+                }),
+                viewport.height,
+            ),
             changed: true,
         })
     }

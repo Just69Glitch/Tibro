@@ -3886,7 +3886,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "femtovg",
  "gstreamer",
@@ -3916,7 +3916,7 @@ dependencies = [
 
 [[package]]
 name = "player-cache"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "player-state",
  "serde_json",
@@ -3924,7 +3924,7 @@ dependencies = [
 
 [[package]]
 name = "player-core"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "player-engine"
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "player-jobs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "player-cache",
  "player-core",
@@ -3954,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "player-snap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "raw-window-handle",
  "windows-sys 0.61.2",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "player-state"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "player-core",
  "serde_json",
@@ -3983,7 +3983,7 @@ dependencies = [
 
 [[package]]
 name = "player-thumbnails"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gstreamer",
  "gstreamer-app",
@@ -3999,11 +3999,11 @@ dependencies = [
 
 [[package]]
 name = "player-timer"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "player-video"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gstreamer",
  "gstreamer-video",
@@ -5082,7 +5082,7 @@ dependencies = [
 
 [[package]]
 name = "tibro"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "player-app",
 ]

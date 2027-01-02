@@ -1,5 +1,5 @@
 import { ScrollView, Palette } from "std-widgets.slint";
-import { Look, GlassButton, Label, Silent, Note, Head, Tip, TopBar, BarButton } from "glass.slint";
+import { Look, Buttons, Dialog, Words, GlassButton, Label, Silent, Note, Head, Tip, TopBar, BarButton } from "glass.slint";
 import { T } from "texts.slint";
 
 // A heading, or a name and what stands beside it.
@@ -11,6 +11,24 @@ export component FilmWindow inherits Window {
     // The same as text, for the clipboard.
     in property <string> all;
     in property <bool> light;
+    in property <string> session;
+    in property <string> file-name;
+    in property <bool> actions-enabled;
+    in property <bool> playing;
+    in property <bool> can-stop;
+    in property <string> status;
+    callback perform(string, bool);
+    callback stop();
+    // Confirm only the session that was on screen when the button was pressed.
+    private property <string> asked;
+    private property <bool> forgetting;
+    function ask(forget: bool) { root.forgetting = forget; root.asked = root.session; }
+    public function reset-view() { root.asked = ""; scroll.content-y = 0px; first-key.focus(); }
+    function cancel-question() {
+        root.asked = "";
+        if root.forgetting { forget.take-keyboard(); } else { clear.take-keyboard(); }
+    }
+    changed actions-enabled => { if !root.actions-enabled && root.asked != "" { root.asked = ""; first-key.focus(); } }
     callback dismiss();
     callback drag();
     title: T.common-details;
@@ -41,7 +59,7 @@ export component FilmWindow inherits Window {
                 BarButton { icon: "\u{e8c8}"; icon-size: 14px; hint: T.film-copy-everything; clicked => { copier.select-all(); copier.copy(); } }
                 BarButton { icon: "\u{e8bb}"; hint: T.common-close; closes: true; clicked => { root.dismiss(); } }
             }
-            ScrollView {
+            scroll := ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     alignment: start;
@@ -58,8 +76,39 @@ export component FilmWindow inherits Window {
                             Label { text: fact.value; horizontal-stretch: 1; wrap: word-wrap; overflow: clip; vertical-alignment: top; accessible-role: none; }
                         }
                     }
+                    VerticalLayout {
+                        spacing: 10px;
+                        padding-top: 16px;
+                        if root.session != "": Rectangle { height: 1px; background: Look.edge; }
+                        if root.session != "": Note { text: T.settings-storage-prepared-files-hint; }
+                        Buttons {
+                            visible: root.session != "";
+                            clear := GlassButton { danger: true; icon: "\u{e74d}"; text: T.settings-storage-delete-files-video; enabled: root.actions-enabled; clicked => { root.ask(false); } }
+                            forget := GlassButton { danger: true; icon: "\u{e81c}"; text: T.settings-storage-forget-this-film; enabled: root.actions-enabled; clicked => { root.ask(true); } }
+                        }
+                        if root.playing && root.session != "": Note { text: T.settings-storage-pause-to-delete; }
+                        if root.status != "": Note { accessible-live-region: AccessibleLiveness.polite; text: Words.say(root.status, T.language); }
+                        if root.can-stop: Buttons { GlassButton { text: T.common-stop; clicked => { root.stop(); } } }
+                    }
                 }
             }
+        }
+    }
+    Dialog {
+        open: root.asked != "" && root.asked == root.session && root.actions-enabled;
+        y: 40px;
+        height: root.height - 40px;
+        danger: true;
+        title: root.forgetting ? T.settings-storage-forget-this-film : T.settings-storage-delete-files-video;
+        confirm: root.forgetting ? T.settings-storage-forget-this-film : T.common-delete;
+        Label { color: Look.accent; text: root.file-name; overflow: elide; }
+        Note { font-size: 13px; text: root.forgetting ? T.film-forget-hint : T.film-cache-clear-hint; }
+        cancelled => { root.cancel-question(); }
+        confirmed => {
+            if root.asked != "" && root.asked == root.session && root.actions-enabled {
+                root.perform(root.asked, root.forgetting);
+            }
+            root.cancel-question();
         }
     }
     Rectangle { border-width: 1px; border-color: Look.edge; }
